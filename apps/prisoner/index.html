@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>囚徒困境模拟器 — Prisoner's Dilemma Lab</title>
+  <link rel="stylesheet" href="./styles.css?v=20261216" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <a class="back-home" href="/">← joycezhou.here</a>
+        <div>
+          <h1 class="brand-title">
+            <span>囚徒困境模拟器</span>
+            <span class="brand-sub">Prisoner's Dilemma Lab</span>
+          </h1>
+        </div>
+      </div>
+
+      <nav class="stage-nav" aria-label="模拟阶段">
+        <button type="button" class="stage-pill active" data-stage="config">
+          <span class="stage-num">1</span> 赛前配置
+        </button>
+        <button type="button" class="stage-pill" data-stage="arena" disabled>
+          <span class="stage-num">2</span> 厮杀实况
+        </button>
+        <button type="button" class="stage-pill" data-stage="results" disabled>
+          <span class="stage-num">3</span> 复盘分析
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <!-- ==================== VIEW 1: CONFIGURATION ==================== -->
+    <section id="view-config" class="view-section">
+      <div class="config-intro">
+        <div>
+          <h2>组建你的囚徒池</h2>
+          <p>设定不同博弈人格的囚徒数量与赛制，观察在多轮对抗中谁能成为最后的赢家。</p>
+        </div>
+      </div>
+
+      <div id="presets-bar" class="presets-bar" aria-label="快捷预设"></div>
+
+      <div class="config-grid">
+        <!-- Left: Population & Personalities -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">囚徒人格构成</h3>
+              <p class="panel-subtitle">调整每种策略的囚徒数量（建议总人数 4 ~ 80 人）</p>
+            </div>
+            <span id="pop-total-badge" class="pop-total-badge">共 20 名囚徒</span>
+          </div>
+
+          <div id="pop-stack" class="pop-stack" aria-hidden="true"></div>
+          <div id="strategy-list" class="strategy-list"></div>
+        </div>
+
+        <!-- Right: Matchmaking Mode, Rounds, Payoff Matrix, Launch -->
+        <div class="config-right">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h3 class="panel-title">赛制与回合设定</h3>
+                <p class="panel-subtitle">选择配对方式以及每对囚徒的连续博弈局数</p>
+              </div>
+            </div>
+
+            <div class="mode-cards">
+              <button type="button" class="mode-card active" data-mode="round_robin">
+                <div class="mode-card-title">
+                  <span>全员循环赛</span>
+                  <span class="mode-card-en">Round-Robin</span>
+                </div>
+                <p class="mode-card-desc">池内每两位囚徒都会交手一次，适合公平检验各种人格的综合战力。</p>
+              </button>
+
+              <button type="button" class="mode-card" data-mode="random_matching">
+                <div class="mode-card-title">
+                  <span>随机匹配池</span>
+                  <span class="mode-card-en">Random</span>
+                </div>
+                <p class="mode-card-desc">每个大回合重新随机两两配对，每次配对后与同一对手连打若干小回合。</p>
+              </button>
+
+              <button type="button" class="mode-card mode-card-eco" data-mode="eco_evolution">
+                <div class="mode-card-title">
+                  <span class="mode-card-name-group">
+                    <span>生态演化战</span>
+                    <span class="eco-pill-tag">斩杀 · 繁衍</span>
+                  </span>
+                  <span class="mode-card-en">Eco-Evolution</span>
+                </div>
+                <p class="mode-card-desc">
+                  初始能量 50，每局扣除代谢消耗：能量 ≤ 0 斩杀淘汰，≥ 100 分裂繁衍。观察背叛反噬、合作者灭绝与以牙还牙反制。
+                </p>
+              </button>
+            </div>
+
+            <div class="param-group">
+              <div id="macro-rounds-item" class="param-item hidden">
+                <div class="param-top">
+                  <label class="param-label" for="input-macro-rounds" id="label-macro-rounds">大回合数（换对手次数）</label>
+                  <span class="param-value-box"><span id="val-macro-rounds">15</span> <span id="unit-macro-rounds">轮</span></span>
+                </div>
+                <input id="input-macro-rounds" class="range-slider" type="range" min="1" max="80" value="15" />
+                <p class="param-hint" id="hint-macro-rounds">每进入一个新的大回合，池内所有囚徒重新洗牌随机配对。</p>
+              </div>
+
+              <div id="round-robin-info" class="info-banner"></div>
+
+              <div class="param-item">
+                <div class="param-top">
+                  <label class="param-label" for="input-sub-rounds" id="label-sub-rounds">小回合数（每对连打局数）</label>
+                  <span class="param-value-box"><span id="val-sub-rounds">10</span> 局</span>
+                </div>
+                <input id="input-sub-rounds" class="range-slider" type="range" min="1" max="40" value="10" />
+                <p class="param-hint" id="hint-sub-rounds">在同一组对手连续博弈期间，策略依据当前对手的上一回合行为做决策。</p>
+              </div>
+
+              <div id="eco-params-box" class="eco-params-box hidden">
+                <div class="eco-rule-strip">
+                  <span class="eco-rule-chip">⚡ 初始能量 <strong>50</strong></span>
+                  <span class="eco-rule-chip eco-rule-kill">☠ ≤ 0 斩杀淘汰</span>
+                  <span class="eco-rule-chip eco-rule-repro">✦ ≥ 100 分裂繁衍</span>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-top">
+                    <label class="param-label" for="input-eco-upkeep">每小回合代谢消耗（生存成本）</label>
+                    <span class="param-value-box"><span id="val-eco-upkeep">2.0</span> / 局</span>
+                  </div>
+                  <input id="input-eco-upkeep" class="range-slider" type="range" min="1.0" max="2.8" step="0.1" value="2.0" />
+                  <p class="param-hint" id="eco-net-preview">净收益：共赢 (C,C) +1.0 · 互撕 (D,D) -1.0 · 收割 (D,C) +3.0 / -2.0</p>
+                </div>
+
+                <div class="param-item">
+                  <div class="param-top">
+                    <label class="param-label" for="input-eco-maxpop">环境承载上限（最大存活人数）</label>
+                    <span class="param-value-box"><span id="val-eco-maxpop">80</span> 人</span>
+                  </div>
+                  <input id="input-eco-maxpop" class="range-slider" type="range" min="20" max="120" step="10" value="80" />
+                  <p class="param-hint">达到承载上限时，满能量个体暂停分裂，防止种群无限膨胀。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header" style="margin-bottom:0.75rem;">
+              <div>
+                <h3 class="panel-title" id="payoff-panel-title">经典收益矩阵（5 / 0 规则）</h3>
+              </div>
+            </div>
+            <div class="payoff-grid">
+              <div class="payoff-cell payoff-cc">
+                <span class="payoff-label">双方合作 (C, C)</span>
+                <span class="payoff-score" id="payoff-cc-val">+3 / +3</span>
+              </div>
+              <div class="payoff-cell payoff-dd">
+                <span class="payoff-label">双方背叛 (D, D)</span>
+                <span class="payoff-score" id="payoff-dd-val">+1 / +1</span>
+              </div>
+              <div class="payoff-cell payoff-dc">
+                <span class="payoff-label">背叛 vs 合作 (D, C)</span>
+                <span class="payoff-score" id="payoff-dc-val">+5 / +0</span>
+              </div>
+              <div class="payoff-cell payoff-dc">
+                <span class="payoff-label">合作 vs 背叛 (C, D)</span>
+                <span class="payoff-score" id="payoff-cd-val">+0 / +5</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="estimate-row">
+              <div class="estimate-box">
+                <div id="est-macro" class="estimate-num">19</div>
+                <div id="est-macro-lbl" class="estimate-lbl">大回合数</div>
+              </div>
+              <div class="estimate-box">
+                <div id="est-steps" class="estimate-num">190</div>
+                <div id="est-steps-lbl" class="estimate-lbl">总推进步数</div>
+              </div>
+              <div class="estimate-box">
+                <div id="est-plays" class="estimate-num">1,900</div>
+                <div id="est-plays-lbl" class="estimate-lbl">累计博弈次</div>
+              </div>
+            </div>
+
+            <div id="config-error" class="validation-msg hidden"></div>
+
+            <div class="launch-actions">
+              <button type="button" id="btn-start-sim" class="btn btn-primary btn-lg">
+                ▶ 开始厮杀模拟
+              </button>
+              <button type="button" id="btn-instant-results" class="btn btn-ghost">
+                ⚡ 跳过动画，直接查看复盘结果
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: LIVE BATTLE ARENA ==================== -->
+    <section id="view-arena" class="view-section hidden">
+      <div class="arena-layout">
+        <div class="panel arena-stage-card">
+          <div class="arena-top-hud">
+            <div class="arena-round-badge">
+              <span id="arena-pulse-dot" class="pulse-dot"></span>
+              <span id="arena-round-text">大回合 1 / 19 · 小回合 1 / 10</span>
+            </div>
+
+            <div class="arena-legend">
+              <span class="legend-item">
+                <span class="legend-line" style="background:#10b981;"></span> 双赢 (+3/+3)
+              </span>
+              <span class="legend-item">
+                <span class="legend-line" style="background:#f43f5e;"></span> 背叛收割 (+5/+0)
+              </span>
+              <span class="legend-item">
+                <span class="legend-line" style="background:#f59e0b;"></span> 互相背叛 (+1/+1)
+              </span>
+            </div>
+          </div>
+
+          <div class="arena-canvas-wrap">
+            <canvas id="arena-canvas"></canvas>
+          </div>
+
+          <div class="arena-controls">
+            <div class="scrubber-row">
+              <input id="arena-scrubber" class="range-slider" type="range" min="0" max="100" value="0" />
+              <span id="arena-step-counter" class="scrubber-label">1 / 190</span>
+            </div>
+
+            <div class="controls-row">
+              <div class="btn-group">
+                <button type="button" id="btn-play-toggle" class="btn btn-primary btn-sm">⏸ 暂停</button>
+                <button type="button" id="btn-step-prev" class="btn btn-sm" title="上一步">◀</button>
+                <button type="button" id="btn-step-next" class="btn btn-sm" title="下一步">▶</button>
+
+                <div class="speed-pills" role="group" aria-label="倍速">
+                  <button type="button" class="speed-btn active" data-speed="1">1x</button>
+                  <button type="button" class="speed-btn" data-speed="3">3x</button>
+                  <button type="button" class="speed-btn" data-speed="10">10x</button>
+                  <button type="button" class="speed-btn" data-speed="30">30x</button>
+                </div>
+              </div>
+
+              <div class="btn-group">
+                <button type="button" id="btn-arena-to-config" class="btn btn-ghost btn-sm">← 修改配置</button>
+                <button type="button" id="btn-skip-to-results" class="btn btn-primary btn-sm">查看复盘结果 →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right live telemetry sidebar -->
+        <aside class="arena-sidebar">
+          <div class="panel">
+            <h3 class="panel-title" style="margin-bottom:0.75rem;">实时局势</h3>
+            <div class="live-stat-grid">
+              <div class="live-stat-box">
+                <div id="live-coop-rate" class="live-stat-val" style="color:var(--green);">--%</div>
+                <div class="live-stat-lbl">当前累计合作率</div>
+              </div>
+              <div class="live-stat-box">
+                <div id="live-duel-count" class="live-stat-val">0</div>
+                <div id="live-duel-lbl" class="live-stat-lbl">已累计交锋次</div>
+              </div>
+            </div>
+
+            <div id="live-eco-stats" class="live-stat-grid hidden" style="margin-top:-0.1rem;">
+              <div class="live-stat-box">
+                <div id="live-eco-births" class="live-stat-val" style="color:var(--accent); font-size:1.05rem;">+0</div>
+                <div class="live-stat-lbl">累计分裂繁衍</div>
+              </div>
+              <div class="live-stat-box">
+                <div id="live-eco-deaths" class="live-stat-val" style="color:var(--red); font-size:1.05rem;">-0</div>
+                <div class="live-stat-lbl">累计斩杀淘汰</div>
+              </div>
+            </div>
+
+            <div class="outcome-bar">
+              <div id="bar-cc" class="outcome-cc" style="width:33%;"></div>
+              <div id="bar-cd" class="outcome-cd" style="width:33%;"></div>
+              <div id="bar-dd" class="outcome-dd" style="width:34%;"></div>
+            </div>
+            <div class="outcome-legend">
+              <span id="lbl-cc">双赢 0</span>
+              <span id="lbl-cd">背叛 0</span>
+              <span id="lbl-dd">双输 0</span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3 class="panel-title" id="live-standings-title" style="margin-bottom:0.75rem;">人格实时均分榜</h3>
+            <div id="live-standings" class="live-standings"></div>
+          </div>
+
+          <div class="panel" style="flex:1;">
+            <h3 class="panel-title" id="clash-feed-title" style="margin-bottom:0.65rem;">本步交锋速报</h3>
+            <div id="clash-feed" class="clash-feed"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: RESULTS & ANALYTICS ==================== -->
+    <section id="view-results" class="view-section hidden">
+      <div class="results-topbar">
+        <div class="results-title">
+          <h2>赛后复盘与博弈分析</h2>
+          <p id="results-meta" class="results-meta"></p>
+        </div>
+
+        <div class="btn-group" style="flex-wrap:wrap;">
+          <button type="button" id="btn-replay-arena" class="btn btn-sm">▶ 重播厮杀画面</button>
+          <button type="button" id="btn-rerun-seed" class="btn btn-sm">↻ 换种子再跑一局</button>
+          <button type="button" id="btn-results-to-config" class="btn btn-primary btn-sm">← 重新配置</button>
+        </div>
+      </div>
+
+      <!-- Eco Verdict Banner (only shown in eco_evolution mode) -->
+      <div id="eco-verdict-banner" class="eco-verdict-banner hidden"></div>
+
+      <!-- KPI strip -->
+      <div id="kpi-grid" class="kpi-grid"></div>
+
+      <!-- Primary Results Tab Switcher: Strategy vs Individual -->
+      <div class="results-tab-bar" role="tablist" aria-label="复盘维度">
+        <button type="button" class="results-tab-btn active" role="tab" aria-selected="true" data-results-tab="strategy">
+          <span class="tab-title">人格分析</span>
+          <span class="tab-desc">各策略宏观走势、总榜与对决矩阵</span>
+        </button>
+        <button type="button" class="results-tab-btn" role="tab" aria-selected="false" data-results-tab="individual">
+          <span class="tab-title">个人数据</span>
+          <span class="tab-desc">个体走势曲线、个人榜与战绩历史实时联动</span>
+        </button>
+      </div>
+
+      <!-- ==================== TAB 1: STRATEGY ANALYSIS ==================== -->
+      <div id="results-tab-strategy" class="results-stack">
+        <!-- Population Evolution Chart (only shown in eco_evolution mode) -->
+        <div id="panel-population-chart" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">种群人口演化曲线</h3>
+              <p class="panel-subtitle">追踪各人格随代际演替的存活人数兴衰、灭绝节点与总种群规模变化</p>
+            </div>
+            <div class="chart-controls-wrap">
+              <div class="seg-control" id="pop-chart-style-toggle">
+                <button type="button" class="seg-btn active" data-pop-style="stacked">堆叠面积</button>
+                <button type="button" class="seg-btn" data-pop-style="line">折线对比</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="pop-chart-legend" class="chart-legend"></div>
+
+          <div class="chart-wrap">
+            <canvas id="population-evolution-chart"></canvas>
+            <div id="population-chart-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- Strategy Score / Energy Curves -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title" id="strat-chart-title">各人格得分走势曲线</h3>
+              <p class="panel-subtitle" id="strat-chart-subtitle">展示各人格的平均曲线与队内最高/最低区间带，悬停查看任意回合详情</p>
+            </div>
+            <div class="chart-controls-wrap">
+              <div class="seg-control" id="strat-metric-toggle">
+                <button type="button" class="seg-btn hidden" id="btn-strat-metric-energy" data-strat-metric="energy">平均能量</button>
+                <button type="button" class="seg-btn active" data-strat-metric="cumulative">累计总分</button>
+                <button type="button" class="seg-btn" data-strat-metric="average">场均得分</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="strat-chart-legend" class="chart-legend"></div>
+
+          <div class="chart-wrap">
+            <canvas id="strategy-score-chart"></canvas>
+            <div id="strategy-chart-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- Strategy Leaderboard -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title" id="strat-lb-title">人格总榜</h3>
+              <p class="panel-subtitle" id="strat-lb-subtitle">各人格在本次实验中的平均总分、场均得分、队内波动与合作率</p>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table id="strategy-lb-table" class="data-table"></table>
+          </div>
+        </div>
+
+        <!-- Head-to-Head Matrix & Drill-down -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">人格对决矩阵 &amp; 下钻分析</h3>
+              <p class="panel-subtitle">行 = 我方人格，列 = 对手人格；格子显示我方场均得分（下方小字为对手场均得分）。点击任意格子查看详细交锋过程。</p>
+            </div>
+          </div>
+
+          <div class="h2h-layout">
+            <div class="matrix-scroll">
+              <table id="h2h-matrix" class="matrix-table"></table>
+            </div>
+
+            <div id="h2h-drilldown" class="drilldown-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== TAB 2: INDIVIDUAL ANALYTICS ==================== -->
+      <div id="results-tab-individual" class="ind-workspace hidden">
+        <!-- Ultra-slim Sticky Linked Score Curve Dock -->
+        <div class="panel ind-sticky-chart" id="ind-sticky-chart-panel">
+          <div class="ind-chart-topbar">
+            <div class="ind-chart-title-group">
+              <h3 class="panel-title" style="font-size:0.94rem;">个体走势</h3>
+              <span id="ind-tracking-badge" class="tracking-badge"></span>
+              <div class="outcome-micro-legend" aria-label="曲线分段着色图例">
+                <span class="oml-item"><span class="oml-dot" style="background:#10b981;"></span>共赢</span>
+                <span class="oml-item"><span class="oml-dot" style="background:#e879f9;"></span>收割</span>
+                <span class="oml-item"><span class="oml-dot" style="background:#60a5fa;"></span>拉锯</span>
+                <span class="oml-item"><span class="oml-dot" style="background:#f59e0b;"></span>互撕</span>
+                <span class="oml-item"><span class="oml-dot" style="background:#f43f5e;"></span>被割</span>
+              </div>
+              <button type="button" id="btn-clear-pin" class="pin-clear-btn hidden" title="取消当前回合锁定">✕ 取消锁定</button>
+            </div>
+
+            <div class="chart-controls-wrap">
+              <div class="seg-control seg-control-xs" id="ind-scope-toggle">
+                <button type="button" class="seg-btn active" data-ind-scope="all">全员</button>
+                <button type="button" class="seg-btn" data-ind-scope="only">仅当前</button>
+              </div>
+              <div class="seg-control seg-control-xs" id="ind-metric-toggle">
+                <button type="button" class="seg-btn hidden" id="btn-ind-metric-energy" data-ind-metric="energy">当前能量</button>
+                <button type="button" class="seg-btn active" data-ind-metric="cumulative">累计总分</button>
+                <button type="button" class="seg-btn" data-ind-metric="average">场均得分</button>
+              </div>
+              <button type="button" id="btn-chart-expand" class="btn btn-sm chart-size-btn" title="切换曲线高度">↕ 展开</button>
+            </div>
+          </div>
+
+          <div class="chart-wrap chart-wrap-slim" id="ind-chart-wrap">
+            <canvas id="individual-score-chart"></canvas>
+            <div id="individual-chart-tooltip" class="chart-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- Master-Detail Cockpit: Individual Leaderboard (Left) + Match History (Right) -->
+        <div class="ind-cockpit-grid">
+          <!-- Left: Individual Leaderboard -->
+          <div class="panel ind-lb-panel">
+            <div class="panel-header" style="margin-bottom:0.65rem;">
+              <div>
+                <h3 class="panel-title">个人排行榜</h3>
+                <p class="panel-subtitle">点击切换追踪个体</p>
+              </div>
+              <select id="ind-lb-strategy-filter" class="select-input" aria-label="按人格筛选个人榜">
+                <option value="all">全部人格</option>
+              </select>
+            </div>
+
+            <div class="ind-lb-scroll">
+              <table id="individual-lb-table" class="data-table data-table-compact"></table>
+            </div>
+          </div>
+
+          <!-- Right: Selected Prisoner's At-a-Glance Chronological Match History -->
+          <div class="panel ind-history-panel" id="panel-individual-history">
+            <div class="panel-header" style="margin-bottom:0.7rem;">
+              <div>
+                <h3 class="panel-title">个人历史战绩</h3>
+                <p class="panel-subtitle">悬停联动曲线 · 点击任意一行展开逐小回合出招</p>
+              </div>
+              <div class="table-toolbar">
+                <button type="button" id="btn-prev-prisoner" class="btn btn-sm" title="按排名查看上一名">◀</button>
+                <button type="button" id="btn-next-prisoner" class="btn btn-sm" title="按排名查看下一名">▶</button>
+                <select id="ind-opp-filter" class="select-input" aria-label="按对手人格筛选">
+                  <option value="all">全部对手</option>
+                </select>
+                <select id="ind-outcome-filter" class="select-input" aria-label="按对局性质筛选">
+                  <option value="all">全部性质</option>
+                  <option value="mutual_win">共赢</option>
+                  <option value="exploit">掠夺收割</option>
+                  <option value="mixed">混乱拉锯</option>
+                  <option value="mutual_burn">两败俱伤</option>
+                  <option value="exploited">惨遭收割</option>
+                </select>
+                <button type="button" id="btn-toggle-expand-all" class="btn btn-sm">展开全部</button>
+              </div>
+            </div>
+
+            <div id="ind-profile-bar" class="ind-profile-bar"></div>
+            <div id="ind-history-list" class="ind-history-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script defer src="./js/strategies.js?v=20261216"></script>
+  <script defer src="./js/engine.js?v=20261216"></script>
+  <script defer src="./js/arena.js?v=20261216"></script>
+  <script defer src="./js/charts.js?v=20261216"></script>
+  <script defer src="./js/app.js?v=20261216"></script>
+</body>
+</html>

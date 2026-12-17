@@ -1,0 +1,16 @@
+{% extends 'funnyquiz/base.html' %}
+{% block body %}
+    <h1>Quiz List!</h1>
+    {% if quizes %}
+        <div class="list-group" style="margin-top: 16px;">
+        {% for quiz in quizes %}
+            <a class="list-group-item" href="{% url 'funnyquiz:quiz_welcome' quiz.QuizUrl %}">
+                <h4 class="list-group-item-heading">{{ quiz.QuizName }}</h4>
+                <p class="list-group-item-text text-muted">{{ quiz.WelcomeMessage }}</p>
+            </a>
+        {% endfor %}
+        </div>
+    {% else %}
+        <p class="text-muted">No quizzes matched your search.</p>
+    {% endif %}
+{% endblock %}

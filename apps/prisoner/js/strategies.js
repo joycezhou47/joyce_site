@@ -1,0 +1,424 @@
+/**
+ * Strategy Registry & Seeded PRNG for Prisoner's Dilemma Simulator
+ *
+ * Designed for future extensibility:
+ * - Each strategy implements decide(ctx) => 'C' | 'D'
+ * - ctx includes { myHistory, opponentHistory, subRound, macroRound, myId, opponentId, rng }
+ *   so future strategies (e.g., remembering specific opponents or custom user-defined rules)
+ *   can be registered without changing the simulation engine.
+ */
+(function (global) {
+  'use strict';
+
+  const MOVE = Object.freeze({
+    COOPERATE: 'C',
+    DEFECT: 'D',
+  });
+
+  const DEFAULT_PAYOFF_MATRIX = Object.freeze({
+    CC: [3, 3],
+    DD: [1, 1],
+    DC: [5, 0],
+    CD: [0, 5],
+  });
+
+  /**
+   * Non-zero-sum match outcome taxonomy (5 tiers) based on per-round average payoff
+   * under the classic 5/0 matrix (3.0 = mutual cooperation, 1.0 = mutual defection).
+   */
+  const MATCH_OUTCOMES = Object.freeze({
+    mutual_win: Object.freeze({
+      id: 'mutual_win',
+      label: '共赢',
+      shortLabel: '共赢',
+      color: '#10b981',
+      bgSoft: 'rgba(16, 185, 129, 0.16)',
+      order: 0,
+    }),
+    exploit: Object.freeze({
+      id: 'exploit',
+      label: '掠夺收割',
+      shortLabel: '收割',
+      extremeLabel: '完美收割',
+      color: '#e879f9',
+      bgSoft: 'rgba(232, 121, 249, 0.16)',
+      order: 1,
+    }),
+    mixed: Object.freeze({
+      id: 'mixed',
+      label: '混乱拉锯',
+      shortLabel: '拉锯',
+      color: '#60a5fa',
+      bgSoft: 'rgba(96, 165, 250, 0.16)',
+      order: 2,
+    }),
+    mutual_burn: Object.freeze({
+      id: 'mutual_burn',
+      label: '两败俱伤',
+      shortLabel: '互撕',
+      color: '#f59e0b',
+      bgSoft: 'rgba(245, 158, 11, 0.16)',
+      order: 3,
+    }),
+    exploited: Object.freeze({
+      id: 'exploited',
+      label: '惨遭收割',
+      shortLabel: '被割',
+      extremeLabel: '单方屠杀',
+      color: '#f43f5e',
+      bgSoft: 'rgba(244, 63, 94, 0.16)',
+      order: 4,
+    }),
+  });
+
+  const MATCH_OUTCOME_ORDER = Object.freeze([
+    'mutual_win',
+    'exploit',
+    'mixed',
+    'mutual_burn',
+    'exploited',
+  ]);
+
+  function createEmptyOutcomeCounts() {
+    return {
+      mutual_win: 0,
+      exploit: 0,
+      mixed: 0,
+      mutual_burn: 0,
+      exploited: 0,
+    };
+  }
+
+  function classifyMatchOutcome(myScore, oppScore, numSubRounds) {
+    const n = Math.max(1, numSubRounds);
+    const myAvg = myScore / n;
+    const oppAvg = oppScore / n;
+    const diff = myAvg - oppAvg;
+
+    if (myAvg >= 2.5 && oppAvg >= 2.5) {
+      return {
+        type: 'mutual_win',
+        label: MATCH_OUTCOMES.mutual_win.label,
+        isExtreme: false,
+        myAvg,
+        oppAvg,
+      };
+    }
+    if (myAvg >= 2.2 && diff >= 0.8) {
+      const isExtreme = myAvg >= 3.5 && oppAvg <= 0.5;
+      return {
+        type: 'exploit',
+        label: isExtreme ? MATCH_OUTCOMES.exploit.extremeLabel : MATCH_OUTCOMES.exploit.label,
+        isExtreme,
+        myAvg,
+        oppAvg,
+      };
+    }
+    if (oppAvg >= 2.2 && -diff >= 0.8) {
+      const isExtreme = myAvg <= 0.5 && oppAvg >= 3.5;
+      return {
+        type: 'exploited',
+        label: isExtreme ? MATCH_OUTCOMES.exploited.extremeLabel : MATCH_OUTCOMES.exploited.label,
+        isExtreme,
+        myAvg,
+        oppAvg,
+      };
+    }
+    if (myAvg < 2.2 && oppAvg < 2.2) {
+      return {
+        type: 'mutual_burn',
+        label: MATCH_OUTCOMES.mutual_burn.label,
+        isExtreme: false,
+        myAvg,
+        oppAvg,
+      };
+    }
+    return {
+      type: 'mixed',
+      label: MATCH_OUTCOMES.mixed.label,
+      isExtreme: false,
+      myAvg,
+      oppAvg,
+    };
+  }
+
+  /**
+   * Mulberry32 deterministic PRNG so experiments are reproducible by seed.
+   */
+  function createRng(seed) {
+    let a = (seed >>> 0) || 1;
+    return function nextRandom() {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  class StrategyRegistry {
+    constructor() {
+      this._strategies = new Map();
+    }
+
+    register(strategy) {
+      if (!strategy || !strategy.id || typeof strategy.decide !== 'function') {
+        throw new Error('Strategy must define an id and a decide(ctx) function.');
+      }
+      this._strategies.set(strategy.id, Object.freeze({ ...strategy }));
+      return this;
+    }
+
+    get(id) {
+      return this._strategies.get(id) || null;
+    }
+
+    getAll() {
+      return Array.from(this._strategies.values());
+    }
+  }
+
+  const registry = new StrategyRegistry();
+
+  registry
+    .register({
+      id: 'always_cooperate',
+      name: '永远合作',
+      englishName: 'Always Cooperate',
+      shortName: '合作者',
+      namePrefix: '合作',
+      code: 'ALL-C',
+      color: '#10b981',
+      colorSoft: 'rgba(16, 185, 129, 0.16)',
+      tag: '纯粹善意',
+      description: '无条件信任对手，无论发生什么，每一回合都选择合作。',
+      decide() {
+        return MOVE.COOPERATE;
+      },
+    })
+    .register({
+      id: 'always_defect',
+      name: '永远背叛',
+      englishName: 'Always Defect',
+      shortName: '背叛者',
+      namePrefix: '背叛',
+      code: 'ALL-D',
+      color: '#f43f5e',
+      colorSoft: 'rgba(244, 63, 94, 0.16)',
+      tag: '冷血掠夺',
+      description: '永远把自身短期利益放在首位，无论对方如何，始终选择背叛。',
+      decide() {
+        return MOVE.DEFECT;
+      },
+    })
+    .register({
+      id: 'tit_for_tat',
+      name: '以牙还牙',
+      englishName: 'Tit-for-Tat',
+      shortName: '以牙还牙',
+      namePrefix: '以牙还牙',
+      code: 'TFT',
+      color: '#38bdf8',
+      colorSoft: 'rgba(56, 189, 248, 0.16)',
+      tag: '镜像反制',
+      description: '首回合善意合作，之后完全模仿当前对手上一回合的行为。',
+      decide(ctx) {
+        if (ctx.opponentHistory.length === 0) {
+          return MOVE.COOPERATE;
+        }
+        return ctx.opponentHistory[ctx.opponentHistory.length - 1];
+      },
+    })
+    .register({
+      id: 'grim_trigger',
+      name: '冷酷触发',
+      englishName: 'Grim Trigger',
+      shortName: '冷酷触发',
+      namePrefix: '冷酷',
+      code: 'GRIM',
+      color: '#f59e0b',
+      colorSoft: 'rgba(245, 158, 11, 0.16)',
+      tag: '绝不原谅',
+      description: '初始选择合作，一旦当前对手出现过哪怕一次背叛，此后对其永远背叛。',
+      decide(ctx) {
+        if (ctx.opponentHistory.includes(MOVE.DEFECT)) {
+          return MOVE.DEFECT;
+        }
+        return MOVE.COOPERATE;
+      },
+    })
+    .register({
+      id: 'random',
+      name: '随机应变',
+      englishName: 'Random',
+      shortName: '随机派',
+      namePrefix: '随机',
+      code: 'RAND',
+      color: '#a855f7',
+      colorSoft: 'rgba(168, 85, 247, 0.16)',
+      tag: '混沌博弈',
+      description: '每回合以 50% / 50% 的概率随机选择合作或背叛，不可预测。',
+      decide(ctx) {
+        return ctx.rng() < 0.5 ? MOVE.COOPERATE : MOVE.DEFECT;
+      },
+    });
+
+  const DEFAULT_ECO_CONFIG = Object.freeze({
+    initialEnergy: 50,
+    upkeepCost: 2.0,
+    killThreshold: 0,
+    reproThreshold: 100,
+    maxPopulation: 80,
+  });
+
+  const PRESETS = [
+    {
+      id: 'balanced',
+      name: '均衡混战',
+      desc: '五种人格各 4 人，观察经典生态平衡',
+      mode: 'round_robin',
+      macroRounds: 15,
+      subRounds: 10,
+      counts: {
+        always_cooperate: 4,
+        always_defect: 4,
+        tit_for_tat: 4,
+        grim_trigger: 4,
+        random: 4,
+      },
+    },
+    {
+      id: 'nice_world',
+      name: '善意社会',
+      desc: '合作者与反制者占主导，混入少数背叛者',
+      mode: 'random_matching',
+      macroRounds: 18,
+      subRounds: 8,
+      counts: {
+        always_cooperate: 8,
+        always_defect: 2,
+        tit_for_tat: 6,
+        grim_trigger: 4,
+        random: 2,
+      },
+    },
+    {
+      id: 'dark_forest',
+      name: '黑暗森林',
+      desc: '半数以上都是背叛者，善意策略能否突围？',
+      mode: 'random_matching',
+      macroRounds: 20,
+      subRounds: 6,
+      counts: {
+        always_cooperate: 2,
+        always_defect: 12,
+        tit_for_tat: 4,
+        grim_trigger: 4,
+        random: 2,
+      },
+    },
+    {
+      id: 'titans',
+      name: '三强争霸',
+      desc: '背叛、以牙还牙、冷酷触发正面硬刚',
+      mode: 'round_robin',
+      macroRounds: 15,
+      subRounds: 12,
+      counts: {
+        always_cooperate: 0,
+        always_defect: 6,
+        tit_for_tat: 7,
+        grim_trigger: 7,
+        random: 0,
+      },
+    },
+    {
+      id: 'mega_pool',
+      name: '百人角斗场',
+      desc: '50 人大池子随机匹配，检验大数定律',
+      mode: 'random_matching',
+      macroRounds: 25,
+      subRounds: 6,
+      counts: {
+        always_cooperate: 10,
+        always_defect: 10,
+        tit_for_tat: 10,
+        grim_trigger: 10,
+        random: 10,
+      },
+    },
+    {
+      id: 'eco_tragedy',
+      name: '演化：公地悲剧',
+      isEco: true,
+      desc: '仅纯善合作者 vs 背叛者：背叛者榨干合作者后陷入内耗，全员团灭',
+      mode: 'eco_evolution',
+      macroRounds: 50,
+      subRounds: 6,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 80,
+      },
+      counts: {
+        always_cooperate: 14,
+        always_defect: 6,
+        tit_for_tat: 0,
+        grim_trigger: 0,
+        random: 0,
+      },
+    },
+    {
+      id: 'eco_tft_counter',
+      name: '演化：以牙还牙反制',
+      isEco: true,
+      desc: '引入以牙还牙后，合作红利与精准报复彻底饿死背叛者',
+      mode: 'eco_evolution',
+      macroRounds: 60,
+      subRounds: 10,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 80,
+      },
+      counts: {
+        always_cooperate: 4,
+        always_defect: 8,
+        tit_for_tat: 12,
+        grim_trigger: 0,
+        random: 0,
+      },
+    },
+    {
+      id: 'eco_ecosystem',
+      name: '演化：五族生态演替',
+      isEco: true,
+      desc: '五种人格同场生存竞争，观察自然选择下的淘汰与繁衍',
+      mode: 'eco_evolution',
+      macroRounds: 65,
+      subRounds: 10,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 90,
+      },
+      counts: {
+        always_cooperate: 6,
+        always_defect: 6,
+        tit_for_tat: 6,
+        grim_trigger: 6,
+        random: 6,
+      },
+    },
+  ];
+
+  global.PDSim = global.PDSim || {};
+  global.PDSim.MOVE = MOVE;
+  global.PDSim.DEFAULT_PAYOFF_MATRIX = DEFAULT_PAYOFF_MATRIX;
+  global.PDSim.DEFAULT_ECO_CONFIG = DEFAULT_ECO_CONFIG;
+  global.PDSim.MATCH_OUTCOMES = MATCH_OUTCOMES;
+  global.PDSim.MATCH_OUTCOME_ORDER = MATCH_OUTCOME_ORDER;
+  global.PDSim.createEmptyOutcomeCounts = createEmptyOutcomeCounts;
+  global.PDSim.classifyMatchOutcome = classifyMatchOutcome;
+  global.PDSim.createRng = createRng;
+  global.PDSim.StrategyRegistry = StrategyRegistry;
+  global.PDSim.strategyRegistry = registry;
+  global.PDSim.PRESETS = PRESETS;
+})(window);

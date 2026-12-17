@@ -1,0 +1,26 @@
+{$SITE_ADDRESS:http://localhost} {
+	encode gzip zstd
+
+	# Funny Quiz app at /funnyquiz/
+	redir /funnyquiz /funnyquiz/ 308
+	handle /funnyquiz/* {
+		reverse_proxy funnyquiz:8000
+	}
+
+	# Prisoner's Dilemma Simulator at /prisoner/
+	redir /prisoner /prisoner/ 308
+	handle_path /prisoner/* {
+		root * /srv/prisoner
+		file_server
+	}
+
+	# Main personal landing page at /
+	handle {
+		root * /srv/site
+		file_server
+	}
+}
+
+{$WWW_SITE_ADDRESS:http://www.localhost} {
+	redir https://{$SITE_ADDRESS:localhost}{uri} 308
+}

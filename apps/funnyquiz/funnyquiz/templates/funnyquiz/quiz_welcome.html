@@ -1,0 +1,44 @@
+{% extends 'funnyquiz/base.html' %}
+{% block title %}{{ cur_quiz.QuizName }} — Get Ready!{% endblock %}
+
+{% block body %}
+    <h1>{{ cur_quiz.QuizName }}</h1>
+    <p class="lead text-muted">{{ cur_quiz.WelcomeMessage }}</p>
+
+    {% if last_feedback == "correct" %}
+        <div class="alert alert-success" role="alert">Correct! +1 point</div>
+    {% elif last_feedback == "wrong" %}
+        <div class="alert alert-warning" role="alert">Nope! Try the next one.</div>
+    {% endif %}
+
+    {% if this_question %}
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <h3 class="panel-title" style="font-size: 18px;">{{ this_question.QuestionText }}</h3>
+            </div>
+            <div class="panel-body">
+                <form action="{% url 'funnyquiz:quiz_welcome' cur_quiz.QuizUrl %}" method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="prev_question" value="{{ this_question.id }}" />
+                    {% for answer in this_question.answer_set.all %}
+                        <button type="submit" name="answer" value="{{ answer.id }}" class="btn btn-default btn-block answer-btn">
+                            {{ answer.AnswerText }}
+                        </button>
+                    {% endfor %}
+                </form>
+            </div>
+        </div>
+    {% else %}
+        <p class="text-muted">This quiz doesn't have any questions yet.</p>
+    {% endif %}
+
+    <div class="clearfix" style="margin-top: 16px;">
+        <p class="pull-left" style="font-size: 18px; margin-top: 6px;">
+            Score: <strong>{{ time_clicked }}</strong>
+        </p>
+        <form class="pull-right" action="{% url 'funnyquiz:quiz_result' cur_quiz.QuizUrl %}" method="post">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary">See result</button>
+        </form>
+    </div>
+{% endblock %}

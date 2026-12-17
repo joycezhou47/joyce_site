@@ -1,0 +1,27 @@
+body {
+    background: #f8fafc url("images/background.jpg") no-repeat center center fixed;
+    background-size: cover;
+}
+
+.navbar {
+    border-radius: 0;
+}
+
+.navbar-brand {
+    font-family: 'Satisfy', cursive;
+    font-size: 24px;
+}
+
+.quiz-card {
+    background: rgba(255, 255, 255, 0.94);
+    border-radius: 10px;
+    padding: 24px 28px;
+    margin-top: 24px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
+}
+
+.answer-btn {
+    margin-bottom: 10px;
+    text-align: left;
+    white-space: normal;
+}

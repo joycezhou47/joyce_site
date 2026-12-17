@@ -1,0 +1,19 @@
+{% extends 'funnyquiz/base.html' %}
+{% block title %}{{ cur_quiz.QuizName }} — Result{% endblock %}
+
+{% block body %}
+    <h1>{{ cur_quiz.QuizName }}</h1>
+    <p class="lead">Your score: <strong>{{ time_clicked }}</strong></p>
+
+    <ul class="list-group">
+        <li class="list-group-item">
+            Total visitors: <strong>{{ cur_quizstate.VisitorCount }}</strong>
+        </li>
+        <li class="list-group-item">
+            Total completions: <strong>{{ cur_quizstate.CompletionCount }}</strong>
+        </li>
+    </ul>
+
+    <a class="btn btn-success" href="{% url 'funnyquiz:quiz_welcome' cur_quiz.QuizUrl %}">Play again?</a>
+    <a class="btn btn-default" href="{% url 'funnyquiz:quiz_index' %}">Back to Quiz List</a>
+{% endblock %}
