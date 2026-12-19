@@ -156,6 +156,21 @@
     };
   }
 
+  const MATCH_PALETTE = Object.freeze([
+    { color: '#10b981', soft: 'rgba(16, 185, 129, 0.16)' },
+    { color: '#f43f5e', soft: 'rgba(244, 63, 94, 0.16)' },
+    { color: '#38bdf8', soft: 'rgba(56, 189, 248, 0.16)' },
+    { color: '#f59e0b', soft: 'rgba(245, 158, 11, 0.16)' },
+    { color: '#a855f7', soft: 'rgba(168, 85, 247, 0.16)' },
+    { color: '#06b6d4', soft: 'rgba(6, 182, 212, 0.16)' },
+    { color: '#fb923c', soft: 'rgba(251, 146, 60, 0.16)' },
+    { color: '#ec4899', soft: 'rgba(236, 72, 153, 0.16)' },
+    { color: '#84cc16', soft: 'rgba(132, 204, 22, 0.16)' },
+    { color: '#6366f1', soft: 'rgba(99, 102, 241, 0.16)' },
+    { color: '#14b8a6', soft: 'rgba(20, 184, 166, 0.16)' },
+    { color: '#eab308', soft: 'rgba(234, 179, 8, 0.16)' },
+  ]);
+
   class StrategyRegistry {
     constructor() {
       this._strategies = new Map();
@@ -165,8 +180,22 @@
       if (!strategy || !strategy.id || typeof strategy.decide !== 'function') {
         throw new Error('Strategy must define an id and a decide(ctx) function.');
       }
-      this._strategies.set(strategy.id, Object.freeze({ ...strategy }));
+      const fallback = MATCH_PALETTE[this._strategies.size % MATCH_PALETTE.length];
+      this._strategies.set(strategy.id, {
+        source: 'builtin', // 'builtin' | 'custom'
+        author: null,
+        color: fallback.color,
+        colorSoft: fallback.soft,
+        ...strategy,
+      });
       return this;
+    }
+
+    setMatchColor(id, color, colorSoft) {
+      const strat = this._strategies.get(id);
+      if (!strat) return;
+      strat.color = color;
+      strat.colorSoft = colorSoft || 'rgba(148, 163, 184, 0.16)';
     }
 
     get(id) {
@@ -273,9 +302,69 @@
 
   const PRESETS = [
     {
+      id: 'eco_ecosystem',
+      name: '五族生态演替',
+      isEco: true,
+      desc: '五种经典人格同场生存竞争，观察自然选择下的淘汰、反制与繁衍',
+      mode: 'eco_evolution',
+      macroRounds: 65,
+      subRounds: 10,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 90,
+      },
+      counts: {
+        always_cooperate: 6,
+        always_defect: 6,
+        tit_for_tat: 6,
+        grim_trigger: 6,
+        random: 6,
+      },
+    },
+    {
+      id: 'eco_tragedy',
+      name: '公地悲剧',
+      isEco: true,
+      desc: '仅纯善合作者 vs 背叛者：背叛者榨干合作者后陷入内耗，全员团灭',
+      mode: 'eco_evolution',
+      macroRounds: 50,
+      subRounds: 6,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 80,
+      },
+      counts: {
+        always_cooperate: 14,
+        always_defect: 6,
+        tit_for_tat: 0,
+        grim_trigger: 0,
+        random: 0,
+      },
+    },
+    {
+      id: 'eco_tft_counter',
+      name: '以牙还牙反制',
+      isEco: true,
+      desc: '引入以牙还牙后，合作红利与精准报复彻底饿死背叛者',
+      mode: 'eco_evolution',
+      macroRounds: 60,
+      subRounds: 10,
+      eco: {
+        upkeepCost: 2.0,
+        maxPopulation: 80,
+      },
+      counts: {
+        always_cooperate: 4,
+        always_defect: 8,
+        tit_for_tat: 12,
+        grim_trigger: 0,
+        random: 0,
+      },
+    },
+    {
       id: 'balanced',
       name: '均衡混战',
-      desc: '五种人格各 4 人，观察经典生态平衡',
+      desc: '五种人格各 4 人，全员循环赛公平检验综合战力',
       mode: 'round_robin',
       macroRounds: 15,
       subRounds: 10,
@@ -347,66 +436,6 @@
         random: 10,
       },
     },
-    {
-      id: 'eco_tragedy',
-      name: '演化：公地悲剧',
-      isEco: true,
-      desc: '仅纯善合作者 vs 背叛者：背叛者榨干合作者后陷入内耗，全员团灭',
-      mode: 'eco_evolution',
-      macroRounds: 50,
-      subRounds: 6,
-      eco: {
-        upkeepCost: 2.0,
-        maxPopulation: 80,
-      },
-      counts: {
-        always_cooperate: 14,
-        always_defect: 6,
-        tit_for_tat: 0,
-        grim_trigger: 0,
-        random: 0,
-      },
-    },
-    {
-      id: 'eco_tft_counter',
-      name: '演化：以牙还牙反制',
-      isEco: true,
-      desc: '引入以牙还牙后，合作红利与精准报复彻底饿死背叛者',
-      mode: 'eco_evolution',
-      macroRounds: 60,
-      subRounds: 10,
-      eco: {
-        upkeepCost: 2.0,
-        maxPopulation: 80,
-      },
-      counts: {
-        always_cooperate: 4,
-        always_defect: 8,
-        tit_for_tat: 12,
-        grim_trigger: 0,
-        random: 0,
-      },
-    },
-    {
-      id: 'eco_ecosystem',
-      name: '演化：五族生态演替',
-      isEco: true,
-      desc: '五种人格同场生存竞争，观察自然选择下的淘汰与繁衍',
-      mode: 'eco_evolution',
-      macroRounds: 65,
-      subRounds: 10,
-      eco: {
-        upkeepCost: 2.0,
-        maxPopulation: 90,
-      },
-      counts: {
-        always_cooperate: 6,
-        always_defect: 6,
-        tit_for_tat: 6,
-        grim_trigger: 6,
-        random: 6,
-      },
-    },
   ];
 
   global.PDSim = global.PDSim || {};
@@ -418,6 +447,7 @@
   global.PDSim.createEmptyOutcomeCounts = createEmptyOutcomeCounts;
   global.PDSim.classifyMatchOutcome = classifyMatchOutcome;
   global.PDSim.createRng = createRng;
+  global.PDSim.MATCH_PALETTE = MATCH_PALETTE;
   global.PDSim.StrategyRegistry = StrategyRegistry;
   global.PDSim.strategyRegistry = registry;
   global.PDSim.PRESETS = PRESETS;

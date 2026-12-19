@@ -113,6 +113,94 @@
   }
 
   /**
+   * Build v1 decision context for strategy.decide(ctx):
+   * - Current match history & 1-based subRound (totalSubRounds intentionally omitted)
+   * - Cross-round per-opponent memory (recognizes specific opponent across macro-rounds)
+   * - Self state (own energy in eco mode, score, lifetime plays & received defections)
+   */
+  function buildDecisionContext({
+    prisoner,
+    opponentId,
+    myHistory,
+    opponentHistory,
+    subRound,
+    macroRound,
+    isEco,
+    rng,
+  }) {
+    const past = prisoner._oppMemory.get(opponentId) || null;
+    const pastOppDefects = past ? past.oppDefects : 0;
+    const pastOppCoops = past ? past.oppCoops : 0;
+    const curOppDefects = opponentHistory.reduce(
+      (sum, m) => sum + (m === MOVE.DEFECT ? 1 : 0),
+      0
+    );
+
+    return {
+      myHistory,
+      opponentHistory,
+      subRound,
+      macroRound,
+      myId: prisoner.id,
+      opponentId,
+      rng,
+      opponentMemory: {
+        hasMetBefore: Boolean(past && past.matchesCount > 0),
+        pastMatchesCount: past ? past.matchesCount : 0,
+        pastPlaysCount: past ? past.playsCount : 0,
+        pastMyMoves: past ? past.myMoves : [],
+        pastOppMoves: past ? past.oppMoves : [],
+        pastOppDefects,
+        pastOppCoops,
+        everDefectedMe: pastOppDefects > 0 || curOppDefects > 0,
+        lastMatchLastOppMove: past ? past.lastMatchLastOppMove : null,
+      },
+      selfState: {
+        isEco: Boolean(isEco),
+        energy: isEco ? prisoner.energy : null,
+        score: prisoner.score,
+        totalPlays: prisoner.plays,
+        totalDefectsReceived: prisoner.defectsReceived,
+        totalCoopsReceived: prisoner.coopsReceived,
+        ageMacroRounds: isEco
+          ? Math.max(1, macroRound - (prisoner.bornMacroRound || 0))
+          : macroRound,
+        generation: isEco ? prisoner.generation || 1 : 1,
+      },
+    };
+  }
+
+  function recordMatchMemory(prisoner, opponentId, myHist, oppHist) {
+    let mem = prisoner._oppMemory.get(opponentId);
+    if (!mem) {
+      mem = {
+        matchesCount: 0,
+        playsCount: 0,
+        myMoves: [],
+        oppMoves: [],
+        oppDefects: 0,
+        oppCoops: 0,
+        lastMatchLastOppMove: null,
+      };
+      prisoner._oppMemory.set(opponentId, mem);
+    }
+    mem.matchesCount += 1;
+    mem.playsCount += oppHist.length;
+    for (let i = 0; i < myHist.length; i++) {
+      mem.myMoves.push(myHist[i]);
+    }
+    for (let i = 0; i < oppHist.length; i++) {
+      const m = oppHist[i];
+      mem.oppMoves.push(m);
+      if (m === MOVE.DEFECT) mem.oppDefects += 1;
+      else mem.oppCoops += 1;
+    }
+    if (oppHist.length > 0) {
+      mem.lastMatchLastOppMove = oppHist[oppHist.length - 1];
+    }
+  }
+
+  /**
    * Run a complete simulation and return all data needed for animation,
    * score curves, leaderboards, and head-to-head drill-down.
    */
@@ -158,6 +246,9 @@
           plays: 0,
           cooperations: 0,
           defections: 0,
+          defectsReceived: 0,
+          coopsReceived: 0,
+          _oppMemory: new Map(),
           matchesWon: 0,
           matchesDrawn: 0,
           matchesLost: 0,
@@ -272,25 +363,31 @@
           const stratA = strategyRegistry.get(match.aStrategy);
           const stratB = strategyRegistry.get(match.bStrategy);
 
-          const moveA = stratA.decide({
-            myHistory: match.historyA,
-            opponentHistory: match.historyB,
-            subRound: sIdx + 1,
-            macroRound: mIdx + 1,
-            myId: pA.id,
-            opponentId: pB.id,
-            rng,
-          });
+          const moveA = stratA.decide(
+            buildDecisionContext({
+              prisoner: pA,
+              opponentId: pB.id,
+              myHistory: match.historyA,
+              opponentHistory: match.historyB,
+              subRound: sIdx + 1,
+              macroRound: mIdx + 1,
+              isEco: false,
+              rng,
+            })
+          );
 
-          const moveB = stratB.decide({
-            myHistory: match.historyB,
-            opponentHistory: match.historyA,
-            subRound: sIdx + 1,
-            macroRound: mIdx + 1,
-            myId: pB.id,
-            opponentId: pA.id,
-            rng,
-          });
+          const moveB = stratB.decide(
+            buildDecisionContext({
+              prisoner: pB,
+              opponentId: pA.id,
+              myHistory: match.historyB,
+              opponentHistory: match.historyA,
+              subRound: sIdx + 1,
+              macroRound: mIdx + 1,
+              isEco: false,
+              rng,
+            })
+          );
 
           const [ptsA, ptsB] = resolvePayoff(moveA, moveB, payoffMatrix);
 
@@ -312,15 +409,19 @@
           pB.plays += 1;
           if (moveA === MOVE.COOPERATE) {
             pA.cooperations += 1;
+            pB.coopsReceived += 1;
             totalCooperations += 1;
           } else {
             pA.defections += 1;
+            pB.defectsReceived += 1;
           }
           if (moveB === MOVE.COOPERATE) {
             pB.cooperations += 1;
+            pA.coopsReceived += 1;
             totalCooperations += 1;
           } else {
             pB.defections += 1;
+            pA.defectsReceived += 1;
           }
 
           totalPlays += 1;
@@ -392,6 +493,8 @@
       for (const match of activeMatches) {
         const pA = prisonerById.get(match.aId);
         const pB = prisonerById.get(match.bId);
+        recordMatchMemory(pA, pB.id, match.historyA, match.historyB);
+        recordMatchMemory(pB, pA.id, match.historyB, match.historyA);
 
         if (match.scoreA > match.scoreB) {
           pA.matchesWon += 1;
@@ -665,6 +768,9 @@
         plays: 0,
         cooperations: 0,
         defections: 0,
+        defectsReceived: 0,
+        coopsReceived: 0,
+        _oppMemory: new Map(),
         matchesWon: 0,
         matchesDrawn: 0,
         matchesLost: 0,
@@ -1003,25 +1109,31 @@
             const stratA = strategyRegistry.get(match.aStrategy);
             const stratB = strategyRegistry.get(match.bStrategy);
 
-            const moveA = stratA.decide({
-              myHistory: match.historyA,
-              opponentHistory: match.historyB,
-              subRound: sIdx + 1,
-              macroRound: macroRoundNum,
-              myId: pA.id,
-              opponentId: pB.id,
-              rng,
-            });
+            const moveA = stratA.decide(
+              buildDecisionContext({
+                prisoner: pA,
+                opponentId: pB.id,
+                myHistory: match.historyA,
+                opponentHistory: match.historyB,
+                subRound: sIdx + 1,
+                macroRound: macroRoundNum,
+                isEco: true,
+                rng,
+              })
+            );
 
-            const moveB = stratB.decide({
-              myHistory: match.historyB,
-              opponentHistory: match.historyA,
-              subRound: sIdx + 1,
-              macroRound: macroRoundNum,
-              myId: pB.id,
-              opponentId: pA.id,
-              rng,
-            });
+            const moveB = stratB.decide(
+              buildDecisionContext({
+                prisoner: pB,
+                opponentId: pA.id,
+                myHistory: match.historyB,
+                opponentHistory: match.historyA,
+                subRound: sIdx + 1,
+                macroRound: macroRoundNum,
+                isEco: true,
+                rng,
+              })
+            );
 
             const [ptsA, ptsB] = resolvePayoff(moveA, moveB, payoffMatrix);
             const deltaA = round2(ptsA - eco.upkeepCost);
@@ -1052,15 +1164,19 @@
             pB.plays += 1;
             if (moveA === MOVE.COOPERATE) {
               pA.cooperations += 1;
+              pB.coopsReceived += 1;
               totalCooperations += 1;
             } else {
               pA.defections += 1;
+              pB.defectsReceived += 1;
             }
             if (moveB === MOVE.COOPERATE) {
               pB.cooperations += 1;
+              pA.coopsReceived += 1;
               totalCooperations += 1;
             } else {
               pB.defections += 1;
+              pA.defectsReceived += 1;
             }
 
             totalPlays += 1;
@@ -1172,6 +1288,8 @@
       for (const match of activeMatches) {
         const pA = prisonerById.get(match.aId);
         const pB = prisonerById.get(match.bId);
+        recordMatchMemory(pA, pB.id, match.historyA, match.historyB);
+        recordMatchMemory(pB, pA.id, match.historyB, match.historyA);
 
         if (match.scoreA > match.scoreB) {
           pA.matchesWon += 1;

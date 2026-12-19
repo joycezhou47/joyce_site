@@ -10,32 +10,72 @@
     DEFAULT_ECO_CONFIG,
     MATCH_OUTCOMES,
     MATCH_OUTCOME_ORDER,
+    MATCH_PALETTE,
     strategyRegistry,
     PRESETS,
     runSimulation,
     BattleArena,
     ScoreCurveChart,
     PopulationChart,
+    formatActionLabel,
+    createCustomStrategyEntry,
   } = global.PDSim;
+
+  const API_BASE = (global.PRISONER_API_BASE || './api').replace(/\/+$/, '');
+
+  const PROMPT_EXAMPLES = {
+    grudge: {
+      name: '跨轮记仇老六',
+      prompt:
+        '首回合善意合作。但我非常记仇：只要某个具体对手在之前任何一轮或本局背叛过我哪怕一次，以后无论隔多少代再遇到他，我都会直接背叛；对从未背叛过我的人则一直合作。',
+    },
+    low_hp: {
+      name: '残血狂暴保命',
+      prompt:
+        '平时像以牙还牙一样首回合合作、随后模仿对手上一手；但在生态演化战中，一旦我的自身能量低于 28，为了活命就会立刻翻脸背叛抢能量；只要能量恢复到 35 以上就继续恢复正常合作策略。',
+    },
+    periodic: {
+      name: '宽容周期偷袭',
+      prompt:
+        '平时对对手很宽容，只有对手在本局连续背叛我 2 次才会反击背叛；但是每到第 4、8、12 等 4 的倍数小回合时，我会偷偷背叛 1 次试探对方反应。',
+    },
+  };
 
   const state = {
     stage: 'config', // 'config' | 'arena' | 'results'
     resultsTab: 'strategy', // 'strategy' | 'individual'
-    activePresetId: 'balanced',
+    activePresetId: 'eco_ecosystem',
+    rulesOpen: false,
+    advancedOpen: false,
+    libraryFilter: 'all', // 'all' | 'builtin' | 'custom'
+    librarySearch: '',
+    poolOrder: ['always_cooperate', 'always_defect', 'tit_for_tat', 'grim_trigger', 'random'],
+    poolColorSlot: new Map(),
+    apiStatus: {
+      checked: false,
+      online: false,
+      geminiConfigured: false,
+      inviteRequired: false,
+      model: '',
+    },
+    compiledDraft: null, // { author, name, prompt, inviteCode, blueprint, audition, warnings }
     config: {
-      mode: 'round_robin',
-      macroRounds: 15,
+      mode: 'eco_evolution',
+      lastTournamentMode: 'round_robin',
+      ecoMacroRounds: 65,
+      tourneyMacroRounds: 15,
+      macroRounds: 65,
       subRounds: 10,
       eco: {
         upkeepCost: DEFAULT_ECO_CONFIG.upkeepCost,
-        maxPopulation: DEFAULT_ECO_CONFIG.maxPopulation,
+        maxPopulation: 90,
       },
       counts: {
-        always_cooperate: 4,
-        always_defect: 4,
-        tit_for_tat: 4,
-        grim_trigger: 4,
-        random: 4,
+        always_cooperate: 6,
+        always_defect: 6,
+        tit_for_tat: 6,
+        grim_trigger: 6,
+        random: 6,
       },
     },
     sim: null,
@@ -164,14 +204,88 @@
   }
 
   /* ==================== VIEW 1: CONFIGURATION ==================== */
+  function isEcoMode() {
+    return state.config.mode === 'eco_evolution';
+  }
+
+  /**
+   * Dynamically assign high-contrast, non-colliding match colors to personas
+   * currently in the Active Match Pool so built-in and custom personas are equal
+   * in the Persona Library and always legible in Arena/Charts.
+   */
+  function assignPoolColors() {
+    const activeIds = state.poolOrder.filter((sid) => (state.config.counts[sid] || 0) > 0);
+    state.poolOrder = activeIds;
+
+    // Release slots of removed personas
+    for (const sid of Array.from(state.poolColorSlot.keys())) {
+      if (!activeIds.includes(sid)) {
+        state.poolColorSlot.delete(sid);
+      }
+    }
+
+    const usedSlots = new Set(state.poolColorSlot.values());
+    let overflowIdx = 0;
+
+    for (const sid of activeIds) {
+      let slot = state.poolColorSlot.get(sid);
+      if (slot === undefined) {
+        let found = -1;
+        for (let i = 0; i < MATCH_PALETTE.length; i++) {
+          if (!usedSlots.has(i)) {
+            found = i;
+            break;
+          }
+        }
+        slot = found >= 0 ? found : overflowIdx++ % MATCH_PALETTE.length;
+        state.poolColorSlot.set(sid, slot);
+        usedSlots.add(slot);
+      }
+      const pal = MATCH_PALETTE[slot % MATCH_PALETTE.length];
+      strategyRegistry.setMatchColor(sid, pal.color, pal.soft);
+    }
+  }
+
+  function addToPool(strategyId, defaultCount = 6) {
+    if (!state.poolOrder.includes(strategyId)) {
+      state.poolOrder.push(strategyId);
+    }
+    state.config.counts[strategyId] = Math.max(1, defaultCount);
+    clearActivePresetHighlight();
+    syncConfigUI();
+  }
+
+  function removeFromPool(strategyId) {
+    state.config.counts[strategyId] = 0;
+    state.poolOrder = state.poolOrder.filter((id) => id !== strategyId);
+    state.poolColorSlot.delete(strategyId);
+    clearActivePresetHighlight();
+    syncConfigUI();
+  }
+
   function renderPresets() {
     const bar = $('presets-bar');
-    bar.innerHTML = PRESETS.map(
-      (p) => `
+    const ecoMode = isEcoMode();
+    const visiblePresets = PRESETS.filter((p) => Boolean(p.isEco) === ecoMode);
+
+    bar.innerHTML = visiblePresets
+      .map(
+        (p) => `
       <button type="button" class="preset-chip ${p.isEco ? 'preset-eco' : ''} ${state.activePresetId === p.id ? 'active' : ''}" data-preset="${p.id}" title="${escapeHtml(p.desc)}">
         ${escapeHtml(p.name)}
       </button>`
-    ).join('');
+      )
+      .join('');
+
+    const activePreset = visiblePresets.find((p) => p.id === state.activePresetId);
+    const descEl = $('active-preset-desc');
+    if (activePreset) {
+      descEl.textContent = `配方说明：${activePreset.desc}`;
+      descEl.classList.remove('hidden');
+    } else {
+      descEl.classList.add('hidden');
+      descEl.textContent = '';
+    }
 
     bar.querySelectorAll('.preset-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -179,9 +293,20 @@
         if (!preset) return;
         state.activePresetId = preset.id;
         state.config.mode = preset.mode;
+        if (preset.mode === 'eco_evolution') {
+          state.config.ecoMacroRounds = preset.macroRounds;
+        } else {
+          state.config.lastTournamentMode = preset.mode;
+          state.config.tourneyMacroRounds = preset.macroRounds;
+        }
         state.config.macroRounds = preset.macroRounds;
         state.config.subRounds = preset.subRounds;
-        state.config.counts = { ...preset.counts };
+        state.config.counts = {};
+        for (const s of strategyRegistry.getAll()) {
+          state.config.counts[s.id] = preset.counts[s.id] || 0;
+        }
+        state.poolOrder = Object.keys(preset.counts).filter((id) => (preset.counts[id] || 0) > 0);
+        state.poolColorSlot.clear();
         if (preset.eco) {
           state.config.eco = {
             upkeepCost: preset.eco.upkeepCost ?? DEFAULT_ECO_CONFIG.upkeepCost,
@@ -193,31 +318,148 @@
     });
   }
 
-  function renderStrategyCards() {
-    const container = $('strategy-list');
-    const strategies = strategyRegistry.getAll();
+  function renderLibrary() {
+    const container = $('persona-library-list');
+    const allStrategies = strategyRegistry.getAll();
+    const builtinCount = allStrategies.filter((s) => s.source !== 'custom').length;
+    const customCount = allStrategies.filter((s) => s.source === 'custom').length;
 
-    container.innerHTML = strategies
+    // Update filter tab labels with live counts
+    const btnAll = document.querySelector('[data-lib-filter="all"]');
+    const btnBuiltin = document.querySelector('[data-lib-filter="builtin"]');
+    const btnCustom = document.querySelector('[data-lib-filter="custom"]');
+    if (btnAll) btnAll.textContent = `全部 (${allStrategies.length})`;
+    if (btnBuiltin) btnBuiltin.textContent = `经典 (${builtinCount})`;
+    if (btnCustom) btnCustom.textContent = `社区自创 (${customCount})`;
+
+    const q = (state.librarySearch || '').trim().toLowerCase();
+    const filtered = allStrategies.filter((s) => {
+      const isCustom = s.source === 'custom';
+      if (state.libraryFilter === 'builtin' && isCustom) return false;
+      if (state.libraryFilter === 'custom' && !isCustom) return false;
+      if (q) {
+        const hay = `${s.name} ${s.englishName || ''} ${s.tag || ''} ${s.description || ''} ${s.author || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    $('library-total-badge').textContent =
+      filtered.length === allStrategies.length
+        ? `共 ${allStrategies.length} 种`
+        : `显示 ${filtered.length} / ${allStrategies.length} 种`;
+
+    if (filtered.length === 0) {
+      if (state.libraryFilter === 'custom' && customCount === 0) {
+        container.innerHTML = `
+          <div class="library-empty">
+            <div class="library-empty-title">还没有社区自创人格</div>
+            <p class="library-empty-desc">即将接入 Gemini 自然语言编译：朋友们提交描述后，所有人格都会自动出现在这里供自由选用。</p>
+          </div>`;
+      } else {
+        container.innerHTML = `
+          <div class="library-empty">
+            <div class="library-empty-title">没有找到匹配的人格</div>
+            <p class="library-empty-desc">试试清空搜索关键词或切换到「全部」。</p>
+          </div>`;
+      }
+      return;
+    }
+
+    container.innerHTML = filtered
       .map((s) => {
         const count = state.config.counts[s.id] || 0;
+        const inPool = count > 0;
+        const sourceBadge =
+          s.source === 'custom'
+            ? `<span class="lib-source-badge is-custom">by ${escapeHtml(s.author || '匿名')}</span>`
+            : `<span class="lib-source-badge">经典</span>`;
+
+        const inspectBtn =
+          s.source === 'custom'
+            ? `<button type="button" class="lib-inspect-btn" data-lib-inspect="${s.id}" title="查看自然语言描述与确定性规则">规则</button>`
+            : '';
+
+        const actionBtn = inPool
+          ? `<button type="button" class="lib-action-btn is-in-pool" data-lib-remove="${s.id}" title="点击移出本场参赛池">
+               <span class="lib-match-dot" style="background:${s.color};"></span>
+               <span>已在池中</span>
+             </button>`
+          : `<button type="button" class="lib-action-btn" data-lib-add="${s.id}">
+               ＋ 加入池子
+             </button>`;
+
         return `
-        <div class="strategy-card ${count === 0 ? 'is-zero' : ''}" data-strat-card="${s.id}" style="--strat-color:${s.color}; --strat-soft:${s.colorSoft};">
-          <div>
-            <div class="strat-head">
-              <span class="strat-dot"></span>
-              <span class="strat-name">${escapeHtml(s.name)}</span>
-              <span class="strat-code">${escapeHtml(s.code)}</span>
-              <span class="strat-tag">${escapeHtml(s.tag)}</span>
+        <div class="lib-row ${inPool ? 'is-selected' : ''}" data-lib-row="${s.id}">
+          <div class="lib-row-main">
+            <div class="lib-row-head">
+              <span class="lib-row-name">${escapeHtml(s.name)}</span>
+              ${sourceBadge}
+              <span class="lib-row-tag">${escapeHtml(s.tag)}</span>
             </div>
-            <p class="strat-desc">${escapeHtml(s.description)}</p>
+            <p class="lib-row-desc">${escapeHtml(s.description)}</p>
           </div>
-          <div class="strat-controls">
+          <div class="lib-row-action">
+            ${inspectBtn}
+            ${actionBtn}
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    container.querySelectorAll('[data-lib-add]').forEach((btn) => {
+      btn.addEventListener('click', () => addToPool(btn.dataset.libAdd, 6));
+    });
+
+    container.querySelectorAll('[data-lib-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => removeFromPool(btn.dataset.libRemove));
+    });
+
+    container.querySelectorAll('[data-lib-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => openInspectPersonaModal(btn.dataset.libInspect));
+    });
+  }
+
+  function renderActivePool() {
+    const container = $('active-pool-list');
+    const total = getTotalPrisoners();
+    const activeIds = state.poolOrder.filter((sid) => (state.config.counts[sid] || 0) > 0);
+
+    if (activeIds.length === 0) {
+      container.innerHTML = `
+        <div class="pool-empty">
+          <div class="pool-empty-title">参赛池还是空的</div>
+          <p class="pool-empty-desc">从左侧「人格库」点击 <strong>＋ 加入池子</strong>，或者直接点上方快捷配方一键填入。</p>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = activeIds
+      .map((sid) => {
+        const s = strategyRegistry.get(sid);
+        if (!s) return '';
+        const count = state.config.counts[sid] || 0;
+        const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+        const sourceText = s.source === 'custom' ? `by ${s.author || '匿名'}` : '经典';
+        return `
+        <div class="pool-row" data-pool-row="${s.id}">
+          <div class="pool-row-left">
+            <span class="pool-color-swatch" style="background:${s.color}; box-shadow:0 0 8px ${s.color};"></span>
+            <div class="pool-row-meta">
+              <div class="pool-row-name-line">
+                <span class="pool-row-name">${escapeHtml(s.name)}</span>
+                <span class="pool-row-source">${escapeHtml(sourceText)}</span>
+              </div>
+              <span class="pool-row-share" data-share-strat="${s.id}">占比 ${pct}%</span>
+            </div>
+          </div>
+          <div class="pool-row-controls">
             <div class="stepper">
               <button type="button" class="stepper-btn" data-delta="-1" data-strat="${s.id}" aria-label="减少">−</button>
               <input type="number" class="stepper-input" min="0" max="40" value="${count}" data-num-strat="${s.id}" />
               <button type="button" class="stepper-btn" data-delta="1" data-strat="${s.id}" aria-label="增加">+</button>
             </div>
-            <input type="range" class="range-slider" min="0" max="30" value="${Math.min(30, count)}" data-range-strat="${s.id}" />
+            <button type="button" class="pool-remove-btn" data-pool-remove="${s.id}" title="移出参赛池" aria-label="移出参赛池">✕</button>
           </div>
         </div>`;
       })
@@ -239,42 +481,64 @@
       });
     });
 
-    container.querySelectorAll('[data-range-strat]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const sid = inp.dataset.rangeStrat;
-        updateStrategyCount(sid, parseInt(inp.value, 10) || 0);
-      });
+    container.querySelectorAll('[data-pool-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => removeFromPool(btn.dataset.poolRemove));
     });
+  }
+
+  function clearActivePresetHighlight() {
+    state.activePresetId = null;
+    document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
+    const descEl = $('active-preset-desc');
+    if (descEl) {
+      descEl.classList.add('hidden');
+      descEl.textContent = '';
+    }
   }
 
   function updateStrategyCount(strategyId, rawValue) {
     const val = Math.max(0, Math.min(40, Math.floor(rawValue)));
+    if (val === 0) {
+      removeFromPool(strategyId);
+      return;
+    }
     state.config.counts[strategyId] = val;
-    state.activePresetId = null;
+    if (!state.poolOrder.includes(strategyId)) {
+      state.poolOrder.push(strategyId);
+    }
+    clearActivePresetHighlight();
 
-    const card = document.querySelector(`[data-strat-card="${strategyId}"]`);
-    if (card) {
-      card.classList.toggle('is-zero', val === 0);
-      const numEl = card.querySelector(`[data-num-strat="${strategyId}"]`);
-      const rangeEl = card.querySelector(`[data-range-strat="${strategyId}"]`);
+    const row = document.querySelector(`[data-pool-row="${strategyId}"]`);
+    if (row) {
+      const numEl = row.querySelector(`[data-num-strat="${strategyId}"]`);
       if (numEl && Number(numEl.value) !== val) numEl.value = val;
-      if (rangeEl) rangeEl.value = Math.min(30, val);
     }
 
-    document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
     updateConfigMetrics();
   }
 
   function syncConfigUI() {
-    renderPresets();
-    renderStrategyCards();
+    const ecoMode = isEcoMode();
+    assignPoolColors();
 
-    document.querySelectorAll('.mode-card').forEach((card) => {
-      card.classList.toggle('active', card.dataset.mode === state.config.mode);
+    document.querySelectorAll('.gameplay-card').forEach((card) => {
+      const targetIsEco = card.dataset.gameplay === 'eco';
+      card.classList.toggle('active', targetIsEco === ecoMode);
     });
 
-    const isEco = state.config.mode === 'eco_evolution';
-    $('input-macro-rounds').max = isEco ? 120 : 80;
+    document.querySelectorAll('[data-tourney-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tourneyMode === state.config.mode);
+    });
+
+    document.querySelectorAll('[data-lib-filter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.libFilter === state.libraryFilter);
+    });
+
+    renderPresets();
+    renderLibrary();
+    renderActivePool();
+
+    $('input-macro-rounds').max = ecoMode ? 120 : 80;
     $('input-macro-rounds').value = state.config.macroRounds;
     $('val-macro-rounds').textContent = state.config.macroRounds;
     $('input-sub-rounds').value = state.config.subRounds;
@@ -294,29 +558,47 @@
 
   function formatSigned(val) {
     const rounded = Math.round(val * 10) / 10;
-    const str = Number.isInteger(rounded) ? rounded.toFixed(1) : rounded.toFixed(1);
-    return (rounded > 0 ? '+' : '') + str;
+    return (rounded > 0 ? '+' : '') + rounded.toFixed(1);
   }
 
   function updateConfigMetrics() {
+    const activeIds = state.poolOrder.filter((sid) => (state.config.counts[sid] || 0) > 0);
     const total = getTotalPrisoners();
-    $('pop-total-badge').textContent = `共 ${total} 名囚徒`;
+    const activeTypes = activeIds.length;
+
+    $('pop-total-badge').textContent = `共 ${total} 人`;
+    $('pop-active-types').textContent = `${activeTypes} 种上场`;
+
+    // Update each active pool row's live percentage badge
+    for (const sid of activeIds) {
+      const c = state.config.counts[sid] || 0;
+      const shareEl = document.querySelector(`[data-share-strat="${sid}"]`);
+      if (shareEl) {
+        shareEl.textContent = c > 0 && total > 0 ? `占比 ${Math.round((c / total) * 100)}%` : '0%';
+      }
+    }
 
     const stack = $('pop-stack');
-    const strategies = strategyRegistry.getAll();
-    stack.innerHTML = strategies
-      .map((s) => {
-        const c = state.config.counts[s.id] || 0;
+    stack.innerHTML = activeIds
+      .map((sid) => {
+        const s = strategyRegistry.get(sid);
+        if (!s) return '';
+        const c = state.config.counts[sid] || 0;
         const pct = total > 0 ? (c / total) * 100 : 0;
-        return `<div class="pop-stack-seg" style="width:${pct}%; background:${s.color};" title="${s.name}: ${c}人"></div>`;
+        return `<div class="pop-stack-seg" style="width:${pct}%; background:${s.color};" title="${escapeHtml(s.name)}: ${c}人"></div>`;
       })
       .join('');
 
     const isRR = state.config.mode === 'round_robin';
     const isEco = state.config.mode === 'eco_evolution';
-    $('macro-rounds-item').classList.toggle('hidden', isRR);
+
+    // Toggle advanced drawer sections by mode
+    $('tournament-matchmaking-box').classList.toggle('hidden', isEco);
     $('round-robin-info').classList.toggle('hidden', !isRR);
-    $('eco-params-box').classList.toggle('hidden', !isEco);
+    $('macro-rounds-item').classList.toggle('hidden', isRR);
+    $('eco-upkeep-item').classList.toggle('hidden', !isEco);
+    $('eco-maxpop-item').classList.toggle('hidden', !isEco);
+    $('rules-eco-chips').classList.toggle('hidden', !isEco);
 
     $('input-macro-rounds').max = isEco ? 120 : 80;
     if (!isEco && state.config.macroRounds > 80) {
@@ -325,17 +607,13 @@
       $('val-macro-rounds').textContent = 80;
     }
 
-    $('label-macro-rounds').textContent = isEco ? '最大演化代数（大回合数）' : '大回合数（换对手次数）';
+    $('label-macro-rounds').textContent = isEco ? '最大演化代数' : '大回合数（换对手次数）';
     $('unit-macro-rounds').textContent = isEco ? '代' : '轮';
     $('hint-macro-rounds').textContent = isEco
-      ? '每代结束后结算能量斩杀（≤0）与分裂繁衍（≥100）；若全员灭绝则提前终止。'
+      ? '每代结束后结算能量淘汰（≤0）与分裂繁衍（≥100）；全员灭绝则提前终止。'
       : '每进入一个新的大回合，池内所有囚徒重新洗牌随机配对。';
 
-    $('label-sub-rounds').textContent = isRR
-      ? '每对交手小回合数'
-      : isEco
-      ? '每代连打小回合数'
-      : '小回合数（每次配对连打局数）';
+    $('label-sub-rounds').textContent = isEco ? '每代连打小回合数' : '每对连打小回合数';
 
     const upkeep = state.config.eco.upkeepCost;
     if (isEco) {
@@ -357,7 +635,6 @@
       $('payoff-cd-val').textContent = '+0 / +5';
     }
 
-    const pairsPerMacro = Math.floor(total / 2);
     const effectiveMacro = isRR
       ? total < 2
         ? 0
@@ -370,38 +647,36 @@
       const totalUniquePairs = total >= 2 ? (total * (total - 1)) / 2 : 0;
       $('round-robin-info').innerHTML =
         total >= 2
-          ? `循环赛自动安排 <strong>${effectiveMacro}</strong> 个大回合，让全部 <strong>${totalUniquePairs}</strong> 对囚徒两两交锋一次${
-              total % 2 === 1 ? '（每大回合 1 人轮空）' : ''
+          ? `全员循环赛自动安排 <strong>${effectiveMacro}</strong> 轮，让全部 <strong>${totalUniquePairs}</strong> 对囚徒两两交手一次${
+              total % 2 === 1 ? '（每轮 1 人轮空）' : ''
             }。`
           : '请至少添加 2 名囚徒。';
     }
 
-    const totalSteps = effectiveMacro * state.config.subRounds;
-    const totalPlays = isRR
-      ? ((total * (total - 1)) / 2) * state.config.subRounds
-      : effectiveMacro * pairsPerMacro * state.config.subRounds;
+    const effCap = Math.max(state.config.eco.maxPopulation, total);
 
+    // Update 1-line collapsed summary in Advanced Rules drawer
     if (isEco) {
-      const effCap = Math.max(state.config.eco.maxPopulation, total);
-      $('est-macro').textContent = formatInt(effectiveMacro);
-      $('est-macro-lbl').textContent = '最大演化代数';
-      $('est-steps').textContent = formatInt(totalSteps);
-      $('est-steps-lbl').textContent = '上限推进步数';
-      $('est-plays').textContent = `${formatInt(effCap)} 人`;
-      $('est-plays-lbl').textContent = '环境承载上限';
+      $('advanced-summary-text').textContent = `最多 ${effectiveMacro} 代 · 每代 ${state.config.subRounds} 局 · 代谢 ${upkeep.toFixed(1)}/局 · 上限 ${effCap} 人`;
+    } else if (isRR) {
+      $('advanced-summary-text').textContent = `全员循环赛 · 每对连打 ${state.config.subRounds} 局`;
     } else {
-      $('est-macro').textContent = formatInt(effectiveMacro);
-      $('est-macro-lbl').textContent = '大回合数';
-      $('est-steps').textContent = formatInt(totalSteps);
-      $('est-steps-lbl').textContent = '总推进步数';
-      $('est-plays').textContent = formatInt(totalPlays);
-      $('est-plays-lbl').textContent = '累计博弈次';
+      $('advanced-summary-text').textContent = `随机匹配池 · ${effectiveMacro} 轮换对手 · 每对连打 ${state.config.subRounds} 局`;
+    }
+
+    // Update Sticky Launch Dock 1-line summary
+    if (isEco) {
+      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 生态演化战 · 上限 ${effCap} 人`;
+    } else if (isRR) {
+      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 全员循环赛（${effectiveMacro} 轮 × ${state.config.subRounds} 局）`;
+    } else {
+      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 随机匹配（${effectiveMacro} 轮 × ${state.config.subRounds} 局）`;
     }
 
     const errEl = $('config-error');
     const valid = total >= 2 && total <= 120;
     if (total < 2) {
-      errEl.textContent = '池子里至少需要 2 名囚徒才能开始厮杀。';
+      errEl.textContent = '池子里至少需要 2 名囚徒才能开始模拟。';
       errEl.classList.remove('hidden');
     } else if (total > 120) {
       errEl.textContent = '单次模拟人数上限为 120 名囚徒，请适当调小人数。';
@@ -418,6 +693,8 @@
   function launchSimulation(skipToResults) {
     const total = getTotalPrisoners();
     if (total < 2 || total > 120) return;
+
+    assignPoolColors();
 
     const sim = runSimulation({
       counts: state.config.counts,
@@ -1750,54 +2027,160 @@
       btn.addEventListener('click', () => setResultsTab(btn.dataset.resultsTab));
     });
 
-    document.querySelectorAll('.mode-card').forEach((card) => {
+    // Lightweight Rules Reference Toggle
+    $('btn-toggle-rules').addEventListener('click', () => {
+      state.rulesOpen = !state.rulesOpen;
+      $('rules-popover').classList.toggle('hidden', !state.rulesOpen);
+      $('btn-toggle-rules').classList.toggle('active', state.rulesOpen);
+      $('btn-toggle-rules').setAttribute('aria-expanded', state.rulesOpen ? 'true' : 'false');
+    });
+
+    // Collapsible Advanced Rules Drawer Toggle
+    $('btn-toggle-advanced').addEventListener('click', () => {
+      state.advancedOpen = !state.advancedOpen;
+      $('advanced-rules-body').classList.toggle('hidden', !state.advancedOpen);
+      $('advanced-drawer').classList.toggle('is-open', state.advancedOpen);
+      $('btn-toggle-advanced').setAttribute('aria-expanded', state.advancedOpen ? 'true' : 'false');
+      $('advanced-chevron').textContent = state.advancedOpen ? '收起 ▴' : '展开 ▾';
+    });
+
+    // Two Core Gameplays Switcher (Eco-Evolution vs Tournament)
+    document.querySelectorAll('.gameplay-card').forEach((card) => {
       card.addEventListener('click', () => {
-        const nextMode = card.dataset.mode;
-        state.config.mode = nextMode;
-        if (nextMode === 'eco_evolution' && state.config.macroRounds < 35) {
-          state.config.macroRounds = 50;
-          $('input-macro-rounds').max = 120;
-          $('input-macro-rounds').value = 50;
-          $('val-macro-rounds').textContent = 50;
+        const target = card.dataset.gameplay;
+        const nextIsEco = target === 'eco';
+        if (nextIsEco === isEcoMode()) return;
+
+        if (nextIsEco) {
+          state.config.mode = 'eco_evolution';
+          state.config.macroRounds = state.config.ecoMacroRounds;
+        } else {
+          state.config.mode = state.config.lastTournamentMode || 'round_robin';
+          state.config.macroRounds = state.config.tourneyMacroRounds;
         }
-        state.activePresetId = null;
-        document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
-        document.querySelectorAll('.mode-card').forEach((c) => {
-          c.classList.toggle('active', c.dataset.mode === state.config.mode);
-        });
-        updateConfigMetrics();
+        clearActivePresetHighlight();
+        syncConfigUI();
       });
     });
 
+    // Tournament Matchmaking Sub-Option (Round-Robin vs Random Matching)
+    document.querySelectorAll('[data-tourney-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = btn.dataset.tourneyMode;
+        if (nextMode === state.config.mode) return;
+        state.config.mode = nextMode;
+        state.config.lastTournamentMode = nextMode;
+        state.config.macroRounds = state.config.tourneyMacroRounds;
+        clearActivePresetHighlight();
+        syncConfigUI();
+      });
+    });
+
+    // Library Source Filter & Search
+    document.querySelectorAll('[data-lib-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.libraryFilter = btn.dataset.libFilter;
+        document.querySelectorAll('[data-lib-filter]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.libFilter === state.libraryFilter);
+        });
+        renderLibrary();
+      });
+    });
+
+    $('library-search-input').addEventListener('input', (e) => {
+      state.librarySearch = e.target.value || '';
+      renderLibrary();
+    });
+
+    $('btn-open-create-persona').addEventListener('click', () => {
+      openCreatePersonaModal();
+    });
+
+    // Create Persona Modal bindings
+    $('btn-close-create-modal').addEventListener('click', closeCreatePersonaModal);
+    $('btn-cancel-create').addEventListener('click', closeCreatePersonaModal);
+    $('create-persona-modal').addEventListener('click', (e) => {
+      if (e.target === $('create-persona-modal')) closeCreatePersonaModal();
+    });
+    $('btn-compile-persona').addEventListener('click', handleCompilePersona);
+    $('btn-back-to-edit').addEventListener('click', () => setCreateModalStep('edit'));
+    $('btn-publish-persona').addEventListener('click', handlePublishPersona);
+
+    document.querySelectorAll('.example-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const ex = PROMPT_EXAMPLES[chip.dataset.example];
+        if (!ex) return;
+        if (!$('input-persona-name').value.trim()) {
+          $('input-persona-name').value = ex.name;
+        }
+        $('input-persona-prompt').value = ex.prompt;
+        $('input-persona-prompt').focus();
+      });
+    });
+
+    // Inspect Custom Persona Modal bindings
+    $('btn-close-inspect-modal').addEventListener('click', closeInspectPersonaModal);
+    $('inspect-persona-modal').addEventListener('click', (e) => {
+      if (e.target === $('inspect-persona-modal')) closeInspectPersonaModal();
+    });
+
+    // Load community personas & API health asynchronously
+    loadCommunityPersonas();
+
+    // Pool Quick Utilities
+    $('btn-clear-pool').addEventListener('click', () => {
+      for (const s of strategyRegistry.getAll()) {
+        state.config.counts[s.id] = 0;
+      }
+      state.poolOrder = [];
+      state.poolColorSlot.clear();
+      clearActivePresetHighlight();
+      syncConfigUI();
+    });
+
+    $('btn-equalize-pool').addEventListener('click', () => {
+      const strategies = strategyRegistry.getAll();
+      const activeIds = state.poolOrder.filter((id) => (state.config.counts[id] || 0) > 0);
+      const targets = activeIds.length > 0 ? activeIds : strategies.slice(0, 5).map((s) => s.id);
+      state.poolOrder = targets.slice();
+      for (const sid of targets) {
+        state.config.counts[sid] = 6;
+      }
+      clearActivePresetHighlight();
+      syncConfigUI();
+    });
+
     $('input-macro-rounds').addEventListener('input', (e) => {
-      state.config.macroRounds = parseInt(e.target.value, 10) || 1;
-      $('val-macro-rounds').textContent = state.config.macroRounds;
-      state.activePresetId = null;
-      document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
+      const val = parseInt(e.target.value, 10) || 1;
+      state.config.macroRounds = val;
+      if (isEcoMode()) {
+        state.config.ecoMacroRounds = val;
+      } else {
+        state.config.tourneyMacroRounds = val;
+      }
+      $('val-macro-rounds').textContent = val;
+      clearActivePresetHighlight();
       updateConfigMetrics();
     });
 
     $('input-sub-rounds').addEventListener('input', (e) => {
       state.config.subRounds = parseInt(e.target.value, 10) || 1;
       $('val-sub-rounds').textContent = state.config.subRounds;
-      state.activePresetId = null;
-      document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
+      clearActivePresetHighlight();
       updateConfigMetrics();
     });
 
     $('input-eco-upkeep').addEventListener('input', (e) => {
       state.config.eco.upkeepCost = Math.round((parseFloat(e.target.value) || 2.0) * 10) / 10;
       $('val-eco-upkeep').textContent = state.config.eco.upkeepCost.toFixed(1);
-      state.activePresetId = null;
-      document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
+      clearActivePresetHighlight();
       updateConfigMetrics();
     });
 
     $('input-eco-maxpop').addEventListener('input', (e) => {
       state.config.eco.maxPopulation = parseInt(e.target.value, 10) || 80;
       $('val-eco-maxpop').textContent = state.config.eco.maxPopulation;
-      state.activePresetId = null;
-      document.querySelectorAll('.preset-chip').forEach((el) => el.classList.remove('active'));
+      clearActivePresetHighlight();
       updateConfigMetrics();
     });
 
@@ -1925,6 +2308,320 @@
       }
       renderIndividualHistory(state.sim);
     });
+  }
+
+  /* ==================== CUSTOM PERSONA API & CREATOR MODAL ==================== */
+  async function checkApiHealth() {
+    try {
+      const resp = await fetch(`${API_BASE}/health`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      state.apiStatus = {
+        checked: true,
+        online: true,
+        geminiConfigured: Boolean(data.geminiConfigured),
+        inviteRequired: Boolean(data.inviteRequired),
+        model: data.model || '',
+      };
+    } catch (_) {
+      state.apiStatus = {
+        checked: true,
+        online: false,
+        geminiConfigured: false,
+        inviteRequired: false,
+        model: '',
+      };
+    }
+    return state.apiStatus;
+  }
+
+  async function loadCommunityPersonas() {
+    await checkApiHealth();
+    if (!state.apiStatus.online) return;
+
+    try {
+      const resp = await fetch(`${API_BASE}/personas`, { cache: 'no-store' });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const list = Array.isArray(data.personas) ? data.personas : [];
+      let added = 0;
+      for (const rec of list) {
+        if (!rec || !rec.id || strategyRegistry.get(rec.id)) continue;
+        strategyRegistry.register(createCustomStrategyEntry(rec));
+        added++;
+      }
+      if (added > 0) {
+        renderLibrary();
+      }
+    } catch (_) {
+      // Static-only mode: gracefully ignore API failure
+    }
+  }
+
+  function renderCompiledRulesHtml(blueprint) {
+    const rules = Array.isArray(blueprint && blueprint.rules) ? blueprint.rules : [];
+    const items = rules.map((r, i) => {
+      const actLabel = formatActionLabel(r.action);
+      const isD = r.action && r.action.type === 'D';
+      const isC = r.action && r.action.type === 'C';
+      const actCls = isC ? 'act-c' : isD ? 'act-d' : 'act-mix';
+      return `
+        <li class="compiled-rule-item">
+          <span class="rule-idx">${i + 1}</span>
+          <span class="rule-text">${escapeHtml(r.label || `规则 ${i + 1}`)}</span>
+          <span class="rule-act-badge ${actCls}">${escapeHtml(actLabel)}</span>
+        </li>`;
+    });
+
+    const defAct = (blueprint && blueprint.defaultAction) || { type: 'C' };
+    const defCls = defAct.type === 'C' ? 'act-c' : defAct.type === 'D' ? 'act-d' : 'act-mix';
+    items.push(`
+      <li class="compiled-rule-item is-default">
+        <span class="rule-idx">兜底</span>
+        <span class="rule-text">以上条件均未命中时的默认出招</span>
+        <span class="rule-act-badge ${defCls}">${escapeHtml(formatActionLabel(defAct))}</span>
+      </li>`);
+    return items.join('');
+  }
+
+  function formatMoveSeqHtml(seq) {
+    return String(seq || '')
+      .split('')
+      .map((ch) => `<span class="move-pip ${ch === 'C' ? 'pip-c' : 'pip-d'}" title="${ch === 'C' ? '合作' : '背叛'}">${ch === 'C' ? '合' : '背'}</span>`)
+      .join('');
+  }
+
+  function setCreateModalError(msg) {
+    const el = $('create-modal-error');
+    if (!msg) {
+      el.classList.add('hidden');
+      el.textContent = '';
+    } else {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function setCreateModalStep(step) {
+    const isPreview = step === 'preview';
+    $('create-step-edit').classList.toggle('hidden', isPreview);
+    $('create-step-preview').classList.toggle('hidden', !isPreview);
+    setCreateModalError('');
+  }
+
+  async function openCreatePersonaModal() {
+    $('create-persona-modal').classList.remove('hidden');
+    setCreateModalStep('edit');
+
+    const status = await checkApiHealth();
+    const banner = $('create-modal-offline-banner');
+    $('create-invite-row').classList.toggle('hidden', !status.inviteRequired);
+
+    if (!status.online) {
+      banner.innerHTML =
+        '当前为纯静态预览模式，未连接到自定义人格后端（<code>/prisoner/api</code>）。部署或通过 Docker Compose 启动 <code>prisoner_api</code> 并配置 <code>GEMINI_API_KEY</code> 后即可实时编译并发布人格。';
+      banner.classList.remove('hidden');
+      $('btn-compile-persona').disabled = true;
+    } else if (!status.geminiConfigured) {
+      banner.innerHTML =
+        '后端已在线，但尚未在 <code>.env</code> 中配置 <code>GEMINI_API_KEY</code>（可在 Google AI Studio 免费申请）。配置后重启容器即可启用实时编译。';
+      banner.classList.remove('hidden');
+      $('btn-compile-persona').disabled = true;
+    } else {
+      banner.classList.add('hidden');
+      $('btn-compile-persona').disabled = false;
+    }
+
+    // Restore last used author nickname for convenience
+    try {
+      const savedAuthor = localStorage.getItem('pd_custom_author');
+      if (savedAuthor && !$('input-persona-author').value.trim()) {
+        $('input-persona-author').value = savedAuthor;
+      }
+    } catch (_) {}
+  }
+
+  function closeCreatePersonaModal() {
+    $('create-persona-modal').classList.add('hidden');
+    setCreateModalError('');
+  }
+
+  async function handleCompilePersona() {
+    const author = $('input-persona-author').value.trim();
+    const name = $('input-persona-name').value.trim();
+    const prompt = $('input-persona-prompt').value.trim();
+    const inviteCode = $('input-persona-invite').value.trim();
+
+    if (!author) {
+      setCreateModalError('请先填写你的昵称。');
+      $('input-persona-author').focus();
+      return;
+    }
+    if (!name) {
+      setCreateModalError('请给你的囚徒人格起一个名字。');
+      $('input-persona-name').focus();
+      return;
+    }
+    if (prompt.length < 4) {
+      setCreateModalError('请用至少几个字描述这个人格的决策逻辑。');
+      $('input-persona-prompt').focus();
+      return;
+    }
+
+    try {
+      localStorage.setItem('pd_custom_author', author);
+    } catch (_) {}
+
+    setCreateModalError('');
+    const btn = $('btn-compile-persona');
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ Gemini 正在编译并试跑体检...';
+
+    try {
+      const resp = await fetch(`${API_BASE}/personas/compile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          author,
+          name,
+          prompt,
+          inviteCode: inviteCode || null,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || `编译失败（HTTP ${resp.status}）`);
+      }
+
+      state.compiledDraft = {
+        author,
+        name,
+        prompt,
+        inviteCode,
+        blueprint: data.blueprint,
+        audition: data.audition,
+        warnings: data.warnings || [],
+      };
+      renderCompiledPreview(state.compiledDraft);
+      setCreateModalStep('preview');
+    } catch (err) {
+      setCreateModalError(err.message || '编译失败，请稍后重试。');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
+  function renderCompiledPreview(draft) {
+    const bp = draft.blueprint;
+    const aud = draft.audition;
+
+    $('preview-persona-title').textContent = `${draft.name}（by ${draft.author}）`;
+    $('preview-persona-tag').textContent = bp.tag || '社区自创';
+    $('preview-persona-summary').textContent = bp.summary || draft.prompt;
+
+    const warnEl = $('preview-warnings');
+    if (draft.warnings && draft.warnings.length > 0) {
+      warnEl.innerHTML = draft.warnings.map((w) => `<div>⚠ ${escapeHtml(w)}</div>`).join('');
+      warnEl.classList.remove('hidden');
+    } else {
+      warnEl.classList.add('hidden');
+      warnEl.innerHTML = '';
+    }
+
+    $('preview-rules-list').innerHTML = renderCompiledRulesHtml(bp);
+
+    const probeBadge = (label, move) => {
+      const isC = move === 'C';
+      return `
+        <div class="probe-chip">
+          <span class="probe-label">${escapeHtml(label)}</span>
+          <span class="probe-val ${isC ? 'is-c' : 'is-d'}">${isC ? '合作 (C)' : '背叛 (D)'}</span>
+        </div>`;
+    };
+
+    $('preview-probes-strip').innerHTML = [
+      probeBadge('陌生首手', aud.firstMove),
+      probeBadge('跨轮再遇背叛者', aud.rematchAfterBetrayal),
+      probeBadge('残血(15能量)首手', aud.lowEnergyMove),
+    ].join('');
+
+    $('preview-audition-table').innerHTML = (aud.matches || [])
+      .map(
+        (m) => `
+      <div class="audition-row">
+        <div class="audition-opp">vs ${escapeHtml(m.opponentName)}</div>
+        <div class="audition-moves">${formatMoveSeqHtml(m.myMoves)}</div>
+        <div class="audition-score mono">${m.myAvg.toFixed(1)} <span style="color:var(--muted);">/ ${m.oppAvg.toFixed(1)}</span></div>
+      </div>`
+      )
+      .join('');
+  }
+
+  async function handlePublishPersona() {
+    const draft = state.compiledDraft;
+    if (!draft) return;
+
+    const btn = $('btn-publish-persona');
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '⏳ 正在发布...';
+    setCreateModalError('');
+
+    try {
+      const resp = await fetch(`${API_BASE}/personas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          author: draft.author,
+          name: draft.name,
+          prompt: draft.prompt,
+          blueprint: draft.blueprint,
+          inviteCode: draft.inviteCode || null,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || `发布失败（HTTP ${resp.status}）`);
+      }
+
+      const personaRecord = data.persona;
+      strategyRegistry.register(createCustomStrategyEntry(personaRecord));
+
+      const autoAdd = $('chk-auto-add-pool').checked;
+      closeCreatePersonaModal();
+
+      // Clear form for next creation
+      $('input-persona-name').value = '';
+      $('input-persona-prompt').value = '';
+      state.compiledDraft = null;
+
+      if (autoAdd) {
+        addToPool(personaRecord.id, 6);
+      } else {
+        renderLibrary();
+      }
+    } catch (err) {
+      setCreateModalError(err.message || '发布失败，请重试。');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
+  function openInspectPersonaModal(strategyId) {
+    const s = strategyRegistry.get(strategyId);
+    if (!s) return;
+    $('inspect-modal-title').textContent = s.name;
+    $('inspect-modal-meta').textContent = `by ${s.author || '匿名'} · ${s.tag || '社区自创'}`;
+    $('inspect-persona-prompt').textContent = s.prompt || s.description || '';
+    $('inspect-rules-list').innerHTML = renderCompiledRulesHtml(s.blueprint || {});
+    $('inspect-persona-modal').classList.remove('hidden');
+  }
+
+  function closeInspectPersonaModal() {
+    $('inspect-persona-modal').classList.add('hidden');
   }
 
   document.addEventListener('DOMContentLoaded', init);

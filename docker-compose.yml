@@ -17,6 +17,7 @@ services:
       - caddy_config:/config
     depends_on:
       - funnyquiz
+      - prisoner_api
 
   funnyquiz:
     build: ./apps/funnyquiz
@@ -30,7 +31,21 @@ services:
     volumes:
       - funnyquiz_data:/app/data
 
+  prisoner_api:
+    build: ./apps/prisoner-api
+    restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      PRISONER_INVITE_CODE: ${PRISONER_INVITE_CODE:-}
+      PRISONER_ADMIN_KEY: ${PRISONER_ADMIN_KEY:-}
+      PRISONER_RATE_LIMIT_PER_HOUR: ${PRISONER_RATE_LIMIT_PER_HOUR:-20}
+      SQLITE_PATH: /app/data/prisoner.sqlite3
+    volumes:
+      - prisoner_data:/app/data
+
 volumes:
   caddy_data:
   caddy_config:
   funnyquiz_data:
+  prisoner_data:

@@ -7,6 +7,11 @@
 		reverse_proxy funnyquiz:8000
 	}
 
+	# Prisoner's Dilemma Custom Persona API at /prisoner/api/*
+	handle_path /prisoner/api/* {
+		reverse_proxy prisoner_api:8001
+	}
+
 	# Prisoner's Dilemma Simulator at /prisoner/
 	redir /prisoner /prisoner/ 308
 	handle_path /prisoner/* {

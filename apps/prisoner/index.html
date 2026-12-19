@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>囚徒困境模拟器 — Prisoner's Dilemma Lab</title>
-  <link rel="stylesheet" href="./styles.css?v=20261216" />
+  <link rel="stylesheet" href="./styles.css?v=20261219" />
 </head>
 <body>
   <header class="topbar">
@@ -36,172 +36,210 @@
   <main class="app-main">
     <!-- ==================== VIEW 1: CONFIGURATION ==================== -->
     <section id="view-config" class="view-section">
-      <div class="config-intro">
-        <div>
-          <h2>组建你的囚徒池</h2>
-          <p>设定不同博弈人格的囚徒数量与赛制，观察在多轮对抗中谁能成为最后的赢家。</p>
+      <div class="config-shell">
+        <!-- Top Header + Lightweight Rules Toggle -->
+        <div class="config-header-row">
+          <div>
+            <h2 class="config-hero-title">组建你的囚徒池</h2>
+            <p class="config-hero-sub">选择玩法，自由搭配人格阵容，观察多轮博弈中的合作、背叛与演替。</p>
+          </div>
+          <button type="button" id="btn-toggle-rules" class="rules-toggle-btn" aria-expanded="false">
+            <span class="rules-q-icon">?</span>
+            <span>计分与规则</span>
+          </button>
         </div>
-      </div>
 
-      <div id="presets-bar" class="presets-bar" aria-label="快捷预设"></div>
-
-      <div class="config-grid">
-        <!-- Left: Population & Personalities -->
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h3 class="panel-title">囚徒人格构成</h3>
-              <p class="panel-subtitle">调整每种策略的囚徒数量（建议总人数 4 ~ 80 人）</p>
+        <!-- Collapsible Payoff & Rules Reference (hidden by default) -->
+        <div id="rules-popover" class="rules-popover hidden">
+          <div class="rules-popover-head">
+            <strong id="payoff-panel-title">净能量矩阵（基础收益 − 2.0 代谢）</strong>
+            <div id="rules-eco-chips" class="eco-rule-strip">
+              <span class="eco-rule-chip">⚡ 初始能量 <strong>50</strong></span>
+              <span class="eco-rule-chip eco-rule-kill">☠ ≤ 0 斩杀淘汰</span>
+              <span class="eco-rule-chip eco-rule-repro">✦ ≥ 100 分裂繁衍</span>
             </div>
-            <span id="pop-total-badge" class="pop-total-badge">共 20 名囚徒</span>
+          </div>
+          <div class="payoff-grid payoff-grid-4">
+            <div class="payoff-cell payoff-cc">
+              <span class="payoff-label">双方合作 (C, C)</span>
+              <span class="payoff-score" id="payoff-cc-val">+1.0 / +1.0</span>
+            </div>
+            <div class="payoff-cell payoff-dc">
+              <span class="payoff-label">背叛 vs 合作 (D, C)</span>
+              <span class="payoff-score" id="payoff-dc-val">+3.0 / -2.0</span>
+            </div>
+            <div class="payoff-cell payoff-dc">
+              <span class="payoff-label">合作 vs 背叛 (C, D)</span>
+              <span class="payoff-score" id="payoff-cd-val">-2.0 / +3.0</span>
+            </div>
+            <div class="payoff-cell payoff-dd">
+              <span class="payoff-label">双方背叛 (D, D)</span>
+              <span class="payoff-score" id="payoff-dd-val">-1.0 / -1.0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 1: Two Core Gameplays -->
+        <div class="gameplay-switcher" role="radiogroup" aria-label="核心玩法">
+          <button type="button" class="gameplay-card gameplay-eco active" data-gameplay="eco">
+            <div class="gameplay-card-top">
+              <span class="gameplay-title-group">
+                <span class="gameplay-title">生态演化战</span>
+                <span class="eco-pill-tag">淘汰 · 繁衍</span>
+              </span>
+              <span class="gameplay-en">Eco-Evolution</span>
+            </div>
+            <p class="gameplay-desc">引入生存消耗：能量归零斩杀淘汰、满百分裂繁衍，观察种群兴衰与文明存亡。</p>
+          </button>
+
+          <button type="button" class="gameplay-card gameplay-tournament" data-gameplay="tournament">
+            <div class="gameplay-card-top">
+              <span class="gameplay-title-group">
+                <span class="gameplay-title">积分锦标赛</span>
+                <span class="tourney-pill-tag">总分 · 均分</span>
+              </span>
+              <span class="gameplay-en">Tournament</span>
+            </div>
+            <p class="gameplay-desc">固定阵容打满全部赛程，公平检验不同人格在重复博弈中的综合得分战力。</p>
+          </button>
+        </div>
+
+        <!-- Step 2: Dual-Pane Persona Library <-> Active Match Pool -->
+        <div class="builder-split">
+          <!-- Left: Browsable Persona Library (built-in + community custom personas, neutral styling) -->
+          <div class="panel library-panel">
+            <div class="pane-header">
+              <div class="pane-header-left">
+                <h3 class="panel-title">人格库</h3>
+                <span id="library-total-badge" class="pane-count-pill">共 5 种</span>
+              </div>
+              <button type="button" id="btn-open-create-persona" class="btn btn-sm btn-create-persona" title="即将接入 Gemini，用自然语言创建并共享人格">
+                ＋ 创建新人格
+              </button>
+            </div>
+
+            <div class="library-toolbar">
+              <div class="seg-control seg-control-xs" id="library-source-filter" role="group" aria-label="人格来源筛选">
+                <button type="button" class="seg-btn active" data-lib-filter="all">全部</button>
+                <button type="button" class="seg-btn" data-lib-filter="builtin">经典</button>
+                <button type="button" class="seg-btn" data-lib-filter="custom">社区自创</button>
+              </div>
+              <input
+                type="search"
+                id="library-search-input"
+                class="library-search-input"
+                placeholder="搜索人格名称或策略描述..."
+                aria-label="搜索人格库"
+              />
+            </div>
+
+            <div id="persona-library-list" class="library-list"></div>
           </div>
 
-          <div id="pop-stack" class="pop-stack" aria-hidden="true"></div>
-          <div id="strategy-list" class="strategy-list"></div>
+          <!-- Right: Active Match Pool (selected contestants, dynamic match colors, headcounts) -->
+          <div class="panel pool-panel">
+            <div class="pane-header">
+              <div class="pane-header-left">
+                <h3 class="panel-title">本场参赛池</h3>
+                <span id="pop-total-badge" class="pop-total-badge">共 30 人</span>
+                <span id="pop-active-types" class="pop-types-badge">5 种上场</span>
+              </div>
+              <div class="pool-topbar-actions">
+                <button type="button" id="btn-equalize-pool" class="btn-mini-link" title="将池内所有人格均分为每人 6 名">均分</button>
+                <button type="button" id="btn-clear-pool" class="btn-mini-link" title="清空当前参赛池">清空</button>
+              </div>
+            </div>
+
+            <div id="pop-stack" class="pop-stack" aria-hidden="true"></div>
+
+            <!-- Mode-scoped Quick Templates -->
+            <div class="templates-strip">
+              <span class="templates-label">快捷配方</span>
+              <div id="presets-bar" class="presets-bar" aria-label="快捷配方"></div>
+            </div>
+            <p id="active-preset-desc" class="active-preset-desc hidden"></p>
+
+            <!-- Active Contestants Roster -->
+            <div id="active-pool-list" class="active-pool-list"></div>
+          </div>
         </div>
 
-        <!-- Right: Matchmaking Mode, Rounds, Payoff Matrix, Launch -->
-        <div class="config-right">
-          <div class="panel">
-            <div class="panel-header">
-              <div>
-                <h3 class="panel-title">赛制与回合设定</h3>
-                <p class="panel-subtitle">选择配对方式以及每对囚徒的连续博弈局数</p>
-              </div>
+        <!-- Step 3: Collapsible Advanced Rules Drawer -->
+        <div class="panel advanced-drawer" id="advanced-drawer">
+          <button type="button" id="btn-toggle-advanced" class="advanced-summary-btn" aria-expanded="false">
+            <div class="advanced-summary-left">
+              <span class="advanced-badge">⚙ 规则微调</span>
+              <span id="advanced-summary-text" class="advanced-summary-text">最多 65 代 · 每代 10 局 · 代谢 2.0/局 · 上限 90 人</span>
             </div>
+            <span id="advanced-chevron" class="advanced-chevron">展开 ▾</span>
+          </button>
 
-            <div class="mode-cards">
-              <button type="button" class="mode-card active" data-mode="round_robin">
-                <div class="mode-card-title">
-                  <span>全员循环赛</span>
-                  <span class="mode-card-en">Round-Robin</span>
+          <div id="advanced-rules-body" class="advanced-rules-body hidden">
+            <!-- Tournament matchmaking sub-option (only in tournament mode) -->
+            <div id="tournament-matchmaking-box" class="advanced-subblock hidden">
+              <div class="param-top" style="margin-bottom:0.55rem;">
+                <span class="param-label">配对方式</span>
+                <div class="seg-control" id="tourney-match-toggle">
+                  <button type="button" class="seg-btn active" data-tourney-mode="round_robin">全员循环赛</button>
+                  <button type="button" class="seg-btn" data-tourney-mode="random_matching">随机匹配池</button>
                 </div>
-                <p class="mode-card-desc">池内每两位囚徒都会交手一次，适合公平检验各种人格的综合战力。</p>
-              </button>
-
-              <button type="button" class="mode-card" data-mode="random_matching">
-                <div class="mode-card-title">
-                  <span>随机匹配池</span>
-                  <span class="mode-card-en">Random</span>
-                </div>
-                <p class="mode-card-desc">每个大回合重新随机两两配对，每次配对后与同一对手连打若干小回合。</p>
-              </button>
-
-              <button type="button" class="mode-card mode-card-eco" data-mode="eco_evolution">
-                <div class="mode-card-title">
-                  <span class="mode-card-name-group">
-                    <span>生态演化战</span>
-                    <span class="eco-pill-tag">斩杀 · 繁衍</span>
-                  </span>
-                  <span class="mode-card-en">Eco-Evolution</span>
-                </div>
-                <p class="mode-card-desc">
-                  初始能量 50，每局扣除代谢消耗：能量 ≤ 0 斩杀淘汰，≥ 100 分裂繁衍。观察背叛反噬、合作者灭绝与以牙还牙反制。
-                </p>
-              </button>
-            </div>
-
-            <div class="param-group">
-              <div id="macro-rounds-item" class="param-item hidden">
-                <div class="param-top">
-                  <label class="param-label" for="input-macro-rounds" id="label-macro-rounds">大回合数（换对手次数）</label>
-                  <span class="param-value-box"><span id="val-macro-rounds">15</span> <span id="unit-macro-rounds">轮</span></span>
-                </div>
-                <input id="input-macro-rounds" class="range-slider" type="range" min="1" max="80" value="15" />
-                <p class="param-hint" id="hint-macro-rounds">每进入一个新的大回合，池内所有囚徒重新洗牌随机配对。</p>
               </div>
-
               <div id="round-robin-info" class="info-banner"></div>
+            </div>
+
+            <div class="advanced-params-grid">
+              <div id="macro-rounds-item" class="param-item">
+                <div class="param-top">
+                  <label class="param-label" for="input-macro-rounds" id="label-macro-rounds">最大演化代数</label>
+                  <span class="param-value-box"><span id="val-macro-rounds">65</span> <span id="unit-macro-rounds">代</span></span>
+                </div>
+                <input id="input-macro-rounds" class="range-slider" type="range" min="1" max="120" value="65" />
+                <p class="param-hint" id="hint-macro-rounds">每代结束后结算能量淘汰（≤0）与分裂繁衍（≥100）。</p>
+              </div>
 
               <div class="param-item">
                 <div class="param-top">
-                  <label class="param-label" for="input-sub-rounds" id="label-sub-rounds">小回合数（每对连打局数）</label>
+                  <label class="param-label" for="input-sub-rounds" id="label-sub-rounds">每代连打小回合数</label>
                   <span class="param-value-box"><span id="val-sub-rounds">10</span> 局</span>
                 </div>
                 <input id="input-sub-rounds" class="range-slider" type="range" min="1" max="40" value="10" />
-                <p class="param-hint" id="hint-sub-rounds">在同一组对手连续博弈期间，策略依据当前对手的上一回合行为做决策。</p>
+                <p class="param-hint" id="hint-sub-rounds">同一对对手连续交手局数（囚徒不知道总小回合数）。</p>
               </div>
 
-              <div id="eco-params-box" class="eco-params-box hidden">
-                <div class="eco-rule-strip">
-                  <span class="eco-rule-chip">⚡ 初始能量 <strong>50</strong></span>
-                  <span class="eco-rule-chip eco-rule-kill">☠ ≤ 0 斩杀淘汰</span>
-                  <span class="eco-rule-chip eco-rule-repro">✦ ≥ 100 分裂繁衍</span>
+              <div id="eco-upkeep-item" class="param-item">
+                <div class="param-top">
+                  <label class="param-label" for="input-eco-upkeep">每局代谢消耗（生存成本）</label>
+                  <span class="param-value-box"><span id="val-eco-upkeep">2.0</span> / 局</span>
                 </div>
+                <input id="input-eco-upkeep" class="range-slider" type="range" min="1.0" max="2.8" step="0.1" value="2.0" />
+                <p class="param-hint" id="eco-net-preview">净能量：共赢 +1.0 · 互撕 -1.0 · 收割 +3.0 / -2.0</p>
+              </div>
 
-                <div class="param-item">
-                  <div class="param-top">
-                    <label class="param-label" for="input-eco-upkeep">每小回合代谢消耗（生存成本）</label>
-                    <span class="param-value-box"><span id="val-eco-upkeep">2.0</span> / 局</span>
-                  </div>
-                  <input id="input-eco-upkeep" class="range-slider" type="range" min="1.0" max="2.8" step="0.1" value="2.0" />
-                  <p class="param-hint" id="eco-net-preview">净收益：共赢 (C,C) +1.0 · 互撕 (D,D) -1.0 · 收割 (D,C) +3.0 / -2.0</p>
+              <div id="eco-maxpop-item" class="param-item">
+                <div class="param-top">
+                  <label class="param-label" for="input-eco-maxpop">环境承载上限（最大存活人数）</label>
+                  <span class="param-value-box"><span id="val-eco-maxpop">90</span> 人</span>
                 </div>
-
-                <div class="param-item">
-                  <div class="param-top">
-                    <label class="param-label" for="input-eco-maxpop">环境承载上限（最大存活人数）</label>
-                    <span class="param-value-box"><span id="val-eco-maxpop">80</span> 人</span>
-                  </div>
-                  <input id="input-eco-maxpop" class="range-slider" type="range" min="20" max="120" step="10" value="80" />
-                  <p class="param-hint">达到承载上限时，满能量个体暂停分裂，防止种群无限膨胀。</p>
-                </div>
+                <input id="input-eco-maxpop" class="range-slider" type="range" min="20" max="120" step="10" value="90" />
+                <p class="param-hint">达到上限时满能量个体暂停分裂，防止种群无限膨胀。</p>
               </div>
             </div>
           </div>
+        </div>
 
-          <div class="panel">
-            <div class="panel-header" style="margin-bottom:0.75rem;">
-              <div>
-                <h3 class="panel-title" id="payoff-panel-title">经典收益矩阵（5 / 0 规则）</h3>
-              </div>
-            </div>
-            <div class="payoff-grid">
-              <div class="payoff-cell payoff-cc">
-                <span class="payoff-label">双方合作 (C, C)</span>
-                <span class="payoff-score" id="payoff-cc-val">+3 / +3</span>
-              </div>
-              <div class="payoff-cell payoff-dd">
-                <span class="payoff-label">双方背叛 (D, D)</span>
-                <span class="payoff-score" id="payoff-dd-val">+1 / +1</span>
-              </div>
-              <div class="payoff-cell payoff-dc">
-                <span class="payoff-label">背叛 vs 合作 (D, C)</span>
-                <span class="payoff-score" id="payoff-dc-val">+5 / +0</span>
-              </div>
-              <div class="payoff-cell payoff-dc">
-                <span class="payoff-label">合作 vs 背叛 (C, D)</span>
-                <span class="payoff-score" id="payoff-cd-val">+0 / +5</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="estimate-row">
-              <div class="estimate-box">
-                <div id="est-macro" class="estimate-num">19</div>
-                <div id="est-macro-lbl" class="estimate-lbl">大回合数</div>
-              </div>
-              <div class="estimate-box">
-                <div id="est-steps" class="estimate-num">190</div>
-                <div id="est-steps-lbl" class="estimate-lbl">总推进步数</div>
-              </div>
-              <div class="estimate-box">
-                <div id="est-plays" class="estimate-num">1,900</div>
-                <div id="est-plays-lbl" class="estimate-lbl">累计博弈次</div>
-              </div>
-            </div>
-
+        <!-- Sticky Bottom Launch Dock -->
+        <div class="launch-dock">
+          <div class="launch-dock-info">
+            <div id="launch-summary-text" class="launch-summary-text">30 名囚徒（5 种人格）· 生态演化战 · 上限 90 人</div>
             <div id="config-error" class="validation-msg hidden"></div>
-
-            <div class="launch-actions">
-              <button type="button" id="btn-start-sim" class="btn btn-primary btn-lg">
-                ▶ 开始厮杀模拟
-              </button>
-              <button type="button" id="btn-instant-results" class="btn btn-ghost">
-                ⚡ 跳过动画，直接查看复盘结果
-              </button>
-            </div>
+          </div>
+          <div class="launch-dock-actions">
+            <button type="button" id="btn-instant-results" class="btn btn-ghost">
+              ⚡ 直接看复盘
+            </button>
+            <button type="button" id="btn-start-sim" class="btn btn-primary btn-lg">
+              ▶ 开始厮杀模拟
+            </button>
           </div>
         </div>
       </div>
@@ -518,10 +556,136 @@
     </section>
   </main>
 
-  <script defer src="./js/strategies.js?v=20261216"></script>
-  <script defer src="./js/engine.js?v=20261216"></script>
-  <script defer src="./js/arena.js?v=20261216"></script>
-  <script defer src="./js/charts.js?v=20261216"></script>
-  <script defer src="./js/app.js?v=20261216"></script>
+  <!-- ==================== MODAL: CREATE CUSTOM PERSONA ==================== -->
+  <div id="create-persona-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="create-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="create-modal-title" class="modal-title">创建自定义人格</h3>
+          <p class="modal-subtitle">用大白话描述你的博弈性格，Gemini 会将其编译成可复现的确定性规则并共享到公共人格库。</p>
+        </div>
+        <button type="button" id="btn-close-create-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+      </div>
+
+      <div id="create-modal-offline-banner" class="modal-alert alert-warn hidden"></div>
+      <div id="create-modal-error" class="modal-alert alert-error hidden"></div>
+
+      <!-- STEP 1: Natural Language Prompt Form -->
+      <div id="create-step-edit" class="modal-body">
+        <div class="form-row-2">
+          <div class="form-field">
+            <label class="form-label" for="input-persona-author">你的昵称</label>
+            <input id="input-persona-author" class="form-input" type="text" maxlength="20" placeholder="例如：小明 / Joyce" />
+          </div>
+          <div class="form-field">
+            <label class="form-label" for="input-persona-name">人格名字</label>
+            <input id="input-persona-name" class="form-input" type="text" maxlength="24" placeholder="例如：记仇老六 / 残血狂暴" />
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label class="form-label" for="input-persona-prompt">策略行为描述（自然语言）</label>
+          <textarea
+            id="input-persona-prompt"
+            class="form-textarea"
+            rows="4"
+            maxlength="600"
+            placeholder="写清楚开局怎么出、对方背叛或合作后怎么反应、跨大回合再遇到老对手记不记仇、残血时要不要变脸……"
+          ></textarea>
+          <div class="prompt-examples">
+            <span class="prompt-examples-label">灵感参考：</span>
+            <button type="button" class="example-chip" data-example="grudge">跨轮记仇老六</button>
+            <button type="button" class="example-chip" data-example="low_hp">残血狂暴保命</button>
+            <button type="button" class="example-chip" data-example="periodic">宽容周期偷袭</button>
+          </div>
+        </div>
+
+        <div class="capability-strip">
+          <span class="cap-tag">✓ 本局出招历史</span>
+          <span class="cap-tag">✓ 跨大回合认人记忆</span>
+          <span class="cap-tag">✓ 自身能量与生涯统计</span>
+          <span class="cap-tag cap-muted">✕ 不透漏总小回合数与对手底牌</span>
+        </div>
+
+        <div id="create-invite-row" class="form-field hidden">
+          <label class="form-label" for="input-persona-invite">邀请口令</label>
+          <input id="input-persona-invite" class="form-input" type="password" maxlength="64" placeholder="请输入站长提供的创建口令" />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-create" class="btn btn-ghost">取消</button>
+          <button type="button" id="btn-compile-persona" class="btn btn-primary">
+            ✨ 用 Gemini 编译成确定性算法
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 2: Compiled Blueprint Review + 5-Opponent Audition Card -->
+      <div id="create-step-preview" class="modal-body hidden">
+        <div class="preview-summary-box">
+          <div class="preview-summary-head">
+            <strong id="preview-persona-title" class="preview-persona-title"></strong>
+            <span id="preview-persona-tag" class="lib-source-badge is-custom"></span>
+          </div>
+          <p id="preview-persona-summary" class="preview-persona-summary"></p>
+        </div>
+
+        <div id="preview-warnings" class="modal-alert alert-warn hidden"></div>
+
+        <div class="preview-section">
+          <div class="preview-section-title">翻译后的确定性规则（按优先级从上到下匹配）</div>
+          <ol id="preview-rules-list" class="compiled-rules-list"></ol>
+        </div>
+
+        <div class="preview-section">
+          <div class="preview-section-title">自动试镜体检（对阵 5 种经典人格各 10 局）</div>
+          <div id="preview-probes-strip" class="probes-strip"></div>
+          <div id="preview-audition-table" class="audition-list"></div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="chk-auto-add-pool" checked />
+          <span>发布后自动加入右侧「本场参赛池」（6 名）</span>
+        </label>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-back-to-edit" class="btn btn-ghost">← 修改描述重试</button>
+          <button type="button" id="btn-publish-persona" class="btn btn-primary">
+            ✓ 确认发布到公共人格库
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: INSPECT CUSTOM PERSONA ==================== -->
+  <div id="inspect-persona-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inspect-modal-title">
+    <div class="modal-dialog modal-dialog-sm">
+      <div class="modal-header">
+        <div>
+          <h3 id="inspect-modal-title" class="modal-title">人格策略详情</h3>
+          <p id="inspect-modal-meta" class="modal-subtitle"></p>
+        </div>
+        <button type="button" id="btn-close-inspect-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="preview-section">
+          <div class="preview-section-title">作者原始描述</div>
+          <p id="inspect-persona-prompt" class="inspect-prompt-box"></p>
+        </div>
+        <div class="preview-section">
+          <div class="preview-section-title">确定性规则清单</div>
+          <ol id="inspect-rules-list" class="compiled-rules-list"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="./js/strategies.js?v=20261219"></script>
+  <script defer src="./js/rule_engine.js?v=20261219"></script>
+  <script defer src="./js/engine.js?v=20261219"></script>
+  <script defer src="./js/arena.js?v=20261219"></script>
+  <script defer src="./js/charts.js?v=20261219"></script>
+  <script defer src="./js/app.js?v=20261219"></script>
 </body>
 </html>
