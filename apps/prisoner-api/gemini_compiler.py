@@ -14,7 +14,7 @@ import httpx
 
 from blueprint import BlueprintValidationError, validate_and_normalize_blueprint
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 SYSTEM_PROMPT = """你是一个「囚徒困境博弈策略编译器」。
 用户会用自然语言描述一个囚徒人格的决策逻辑，你需要将其精准翻译成严格符合下方 JSON Schema 的「确定性规则蓝图」。

@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       PRISONER_INVITE_CODE: ${PRISONER_INVITE_CODE:-}
       PRISONER_ADMIN_KEY: ${PRISONER_ADMIN_KEY:-}
       PRISONER_RATE_LIMIT_PER_HOUR: ${PRISONER_RATE_LIMIT_PER_HOUR:-20}
