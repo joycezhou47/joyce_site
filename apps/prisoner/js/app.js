@@ -2106,12 +2106,15 @@
     $('btn-back-to-edit').addEventListener('click', () => setCreateModalStep('edit'));
     $('btn-publish-persona').addEventListener('click', handlePublishPersona);
 
+    const exampleNames = new Set(Object.values(PROMPT_EXAMPLES).map((item) => item.name));
     document.querySelectorAll('.example-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const ex = PROMPT_EXAMPLES[chip.dataset.example];
         if (!ex) return;
-        if (!$('input-persona-name').value.trim()) {
-          $('input-persona-name').value = ex.name;
+        const nameInput = $('input-persona-name');
+        const currentName = nameInput.value.trim();
+        if (!currentName || exampleNames.has(currentName)) {
+          nameInput.value = ex.name;
         }
         $('input-persona-prompt').value = ex.prompt;
         $('input-persona-prompt').focus();
