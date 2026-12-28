@@ -19,6 +19,8 @@
     PopulationChart,
     formatActionLabel,
     createCustomStrategyEntry,
+    MatchStore,
+    Commentary,
   } = global.PDSim;
 
   const API_BASE = (global.PRISONER_API_BASE || './api').replace(/\/+$/, '');
@@ -90,6 +92,19 @@
     // Strategy H2H state
     selectedH2H: null,
     selectedMatchId: null,
+    // P2 Match Persistence & P1 AI Commentary hooks
+    currentSavedMatchId: null,
+    currentAiCommentary: null,
+    commentaryStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
+    commentaryMeta: { model: '', cached: false, persisted: false },
+    commentaryError: '',
+    autoCommentaryEnabled: Commentary ? Commentary.getAutoCommentaryEnabled() : true,
+    commentaryAutoAttempted: false,
+    commentaryRunToken: 0,
+    activeReplaySnapshot: null,
+    lastRunPoolOrder: [],
+    lastRunPoolColorSlot: new Map(),
+    isSavingMatch: false,
   };
 
   let arena = null;
@@ -156,6 +171,11 @@
       arena.pause();
     }
 
+    clearCommentarySpotlights();
+    if (stage !== 'results') {
+      cancelAutoCommentaryTimer();
+    }
+
     state.stage = stage;
 
     $('view-config').classList.toggle('hidden', stage !== 'config');
@@ -175,6 +195,7 @@
       arena.render();
     } else if (stage === 'results' && state.sim) {
       requestAnimationFrame(() => resizeActiveResultsChart());
+      scheduleAutoCommentaryIfNeeded();
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -182,6 +203,7 @@
 
   function setResultsTab(tab) {
     state.resultsTab = tab;
+    clearCommentarySpotlights();
     $('results-tab-strategy').classList.toggle('hidden', tab !== 'strategy');
     $('results-tab-individual').classList.toggle('hidden', tab !== 'individual');
 
@@ -195,6 +217,7 @@
   }
 
   function resizeActiveResultsChart() {
+    clearCommentarySpotlights();
     if (state.resultsTab === 'strategy') {
       if (popChart && state.sim && state.sim.isEco) popChart.resize();
       if (stratChart) stratChart.resize();
@@ -690,21 +713,7 @@
   }
 
   /* ==================== RUN SIMULATION ==================== */
-  function launchSimulation(skipToResults) {
-    const total = getTotalPrisoners();
-    if (total < 2 || total > 120) return;
-
-    assignPoolColors();
-
-    const sim = runSimulation({
-      counts: state.config.counts,
-      mode: state.config.mode,
-      macroRounds: state.config.macroRounds,
-      subRounds: state.config.subRounds,
-      eco: { ...state.config.eco },
-      seed: Math.floor(Math.random() * 1e9),
-    });
-
+  function applySimulationToViews(sim, skipToResults) {
     state.sim = sim;
     state.resultsTab = 'strategy';
     state.indLbFilter = 'all';
@@ -716,35 +725,74 @@
     state.selectedH2H = pickDefaultH2H(sim);
     state.selectedMatchId = null;
 
-    renderResultsView(sim);
+    const renderAll = () => {
+      renderResultsView(sim);
+      renderSavedMatchBar();
+      renderCommentaryCard();
 
-    if (!arena) {
-      arena = new BattleArena($('arena-canvas'), {
-        onFrame: handleArenaFrame,
-        onStateChange: handleArenaStateChange,
-        onComplete: () => {
-          $('arena-pulse-dot').classList.add('paused');
-        },
-      });
-    }
+      if (!arena) {
+        arena = new BattleArena($('arena-canvas'), {
+          onFrame: handleArenaFrame,
+          onStateChange: handleArenaStateChange,
+          onComplete: () => {
+            $('arena-pulse-dot').classList.add('paused');
+          },
+        });
+      }
 
-    const autoSpeed = sim.frames.length > 350 ? 10 : sim.frames.length > 140 ? 3 : 1;
-    arena.setSpeed(autoSpeed);
-    updateSpeedButtons(autoSpeed);
+      const autoSpeed = sim.frames.length > 350 ? 10 : sim.frames.length > 140 ? 3 : 1;
+      arena.setSpeed(autoSpeed);
+      updateSpeedButtons(autoSpeed);
 
-    const scrubber = $('arena-scrubber');
-    scrubber.min = 0;
-    scrubber.max = Math.max(0, sim.frames.length - 1);
-    scrubber.value = 0;
+      const scrubber = $('arena-scrubber');
+      scrubber.min = 0;
+      scrubber.max = Math.max(0, sim.frames.length - 1);
+      scrubber.value = 0;
 
-    if (skipToResults) {
-      setStage('results');
-      arena.load(sim);
+      if (skipToResults) {
+        setStage('results');
+        arena.load(sim);
+      } else {
+        setStage('arena');
+        arena.load(sim);
+        arena.play();
+      }
+    };
+
+    if (state.activeReplaySnapshot && MatchStore) {
+      MatchStore.withReplayOverlay(renderAll);
     } else {
-      setStage('arena');
-      arena.load(sim);
-      arena.play();
+      renderAll();
     }
+  }
+
+  function launchSimulation(skipToResults) {
+    const total = getTotalPrisoners();
+    if (total < 2 || total > 120) return;
+
+    assignPoolColors();
+    state.lastRunPoolOrder = state.poolOrder.slice();
+    state.lastRunPoolColorSlot = new Map(state.poolColorSlot);
+
+    // Starting a fresh live run clears any previously saved match / replay snapshot state
+    state.currentSavedMatchId = null;
+    resetCommentaryState(null);
+    state.activeReplaySnapshot = null;
+    if (MatchStore) {
+      MatchStore.clearReplayOverlay();
+      MatchStore.updateUrlMatchParam(null);
+    }
+
+    const sim = runSimulation({
+      counts: state.config.counts,
+      mode: state.config.mode,
+      macroRounds: state.config.macroRounds,
+      subRounds: state.config.subRounds,
+      eco: { ...state.config.eco },
+      seed: Math.floor(Math.random() * 1e9),
+    });
+
+    applySimulationToViews(sim, skipToResults);
   }
 
   function pickDefaultH2H(sim) {
@@ -2017,6 +2065,10 @@
 
   /* ==================== EVENT WIRING ==================== */
   function init() {
+    if (MatchStore) {
+      MatchStore.configureReplayScope(() => state.stage !== 'config');
+    }
+    window.addEventListener('resize', clearCommentarySpotlights);
     syncConfigUI();
 
     document.querySelectorAll('.stage-pill').forEach((btn) => {
@@ -2210,6 +2262,13 @@
     $('btn-skip-to-results').addEventListener('click', () => setStage('results'));
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const histModal = $('match-history-modal');
+        if (histModal && !histModal.classList.contains('hidden')) {
+          closeMatchHistoryModal();
+          return;
+        }
+      }
       if (state.stage === 'arena' && e.code === 'Space' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') {
         e.preventDefault();
         if (arena) arena.togglePlay();
@@ -2217,6 +2276,21 @@
     });
 
     // Results actions
+    $('btn-save-share-match').addEventListener('click', handleSaveAndShareMatch);
+    $('btn-open-history-topbar').addEventListener('click', openMatchHistoryModal);
+    $('btn-open-history-results').addEventListener('click', openMatchHistoryModal);
+    $('btn-close-history-modal').addEventListener('click', closeMatchHistoryModal);
+    $('match-history-modal').addEventListener('click', (e) => {
+      if (e.target === $('match-history-modal')) closeMatchHistoryModal();
+    });
+    $('btn-load-match-id').addEventListener('click', handleLoadMatchByInput);
+    $('input-load-match-id').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleLoadMatchByInput();
+      }
+    });
+
     $('btn-replay-arena').addEventListener('click', () => {
       setStage('arena');
       if (arena) {
@@ -2224,8 +2298,20 @@
         arena.play();
       }
     });
-    $('btn-rerun-seed').addEventListener('click', () => launchSimulation(true));
+    $('btn-rerun-seed').addEventListener('click', () => {
+      if (state.activeReplaySnapshot) {
+        rerunActiveReplayWithNewSeed();
+      } else {
+        launchSimulation(true);
+      }
+    });
     $('btn-results-to-config').addEventListener('click', () => setStage('config'));
+
+    // Auto-load saved match if ?match=<id> is present in URL
+    const initialMatchId = MatchStore ? MatchStore.getMatchIdFromUrl() : null;
+    if (initialMatchId) {
+      loadSavedMatchById(initialMatchId);
+    }
 
     // Population evolution chart style toggle
     document.querySelectorAll('[data-pop-style]').forEach((btn) => {
@@ -2349,7 +2435,8 @@
       const list = Array.isArray(data.personas) ? data.personas : [];
       let added = 0;
       for (const rec of list) {
-        if (!rec || !rec.id || strategyRegistry.get(rec.id)) continue;
+        const alreadyLive = MatchStore ? MatchStore.hasLiveStrategy(rec.id) : Boolean(strategyRegistry.get(rec.id));
+        if (!rec || !rec.id || alreadyLive) continue;
         strategyRegistry.register(createCustomStrategyEntry(rec));
         added++;
       }
@@ -2625,6 +2712,578 @@
 
   function closeInspectPersonaModal() {
     $('inspect-persona-modal').classList.add('hidden');
+  }
+
+  /* ==================== MATCH PERSISTENCE, SHARE & HISTORY (P2) ==================== */
+  let _noticeTimer = null;
+
+  function hideMatchNotice() {
+    const el = $('match-notice-banner');
+    if (!el) return;
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    if (_noticeTimer) {
+      clearTimeout(_noticeTimer);
+      _noticeTimer = null;
+    }
+  }
+
+  function showMatchNotice(message, type = 'info', autoHideMs = 6000) {
+    const el = $('match-notice-banner');
+    if (!el) return;
+    if (_noticeTimer) {
+      clearTimeout(_noticeTimer);
+      _noticeTimer = null;
+    }
+    el.className = `match-notice is-${type}`;
+    el.innerHTML = `
+      <span class="match-notice-text">${escapeHtml(message)}</span>
+      <button type="button" class="match-notice-close" aria-label="关闭提示">✕</button>
+    `;
+    const closeBtn = el.querySelector('.match-notice-close');
+    if (closeBtn) closeBtn.addEventListener('click', hideMatchNotice);
+    if (autoHideMs > 0) {
+      _noticeTimer = setTimeout(hideMatchNotice, autoHideMs);
+    }
+  }
+
+  function renderSavedMatchBar() {
+    const bar = $('match-saved-bar');
+    const saveBtn = $('btn-save-share-match');
+    if (!bar || !saveBtn || !MatchStore) return;
+
+    if (!state.currentSavedMatchId) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      saveBtn.textContent = '🔗 保存并分享本局';
+      saveBtn.classList.remove('btn-share-saved');
+      saveBtn.disabled = !state.sim || state.isSavingMatch;
+      return;
+    }
+
+    const matchId = state.currentSavedMatchId;
+    const shareUrl = MatchStore.buildShareUrl(matchId);
+    const snapTag = state.activeReplaySnapshot
+      ? '<span class="match-snapshot-badge" title="使用历史快照规则确定性复现，不影响当前人格库">快照回放</span>'
+      : '';
+
+    bar.innerHTML = `
+      <span class="match-id-badge">对局 ID: ${escapeHtml(matchId)}</span>
+      ${snapTag}
+      <button type="button" id="btn-copy-share-url" class="match-share-url-btn" title="点击复制分享链接">
+        <span>${escapeHtml(shareUrl)}</span>
+        <span class="match-share-copy-hint">复制</span>
+      </button>
+    `;
+    bar.classList.remove('hidden');
+
+    const copyBtn = $('btn-copy-share-url');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const copied = await MatchStore.copyToClipboard(shareUrl);
+        showMatchNotice(
+          copied ? `已复制对局链接（ID: ${matchId}）` : `分享链接：${shareUrl}`,
+          'success',
+          3500
+        );
+      });
+    }
+
+    saveBtn.textContent = '✓ 已保存 · 复制链接';
+    saveBtn.classList.add('btn-share-saved');
+    saveBtn.disabled = false;
+  }
+
+  async function handleSaveAndShareMatch() {
+    if (!state.sim || !MatchStore || state.isSavingMatch) return;
+
+    // Already saved: re-copy link without creating duplicate DB rows
+    if (state.currentSavedMatchId) {
+      const shareUrl = MatchStore.buildShareUrl(state.currentSavedMatchId);
+      const copied = await MatchStore.copyToClipboard(shareUrl);
+      showMatchNotice(
+        copied
+          ? `已复制分享链接（对局 ID: ${state.currentSavedMatchId}）`
+          : `对局已保存，分享链接：${shareUrl}`,
+        'success',
+        3500
+      );
+      return;
+    }
+
+    const saveBtn = $('btn-save-share-match');
+    state.isSavingMatch = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = '⏳ 正在保存...';
+
+    try {
+      const payload = MatchStore.buildSavePayload({
+        sim: state.sim,
+        poolOrder:
+          state.lastRunPoolOrder && state.lastRunPoolOrder.length > 0
+            ? state.lastRunPoolOrder
+            : state.poolOrder,
+        poolColorSlot:
+          state.lastRunPoolColorSlot && state.lastRunPoolColorSlot.size > 0
+            ? state.lastRunPoolColorSlot
+            : state.poolColorSlot,
+        activeReplaySnapshot: state.activeReplaySnapshot,
+        aiCommentary: state.currentAiCommentary,
+      });
+      const saveToken = state.commentaryRunToken;
+      const commentaryIncludedInSave = Boolean(payload.aiCommentary);
+      const res = await MatchStore.saveMatch(payload);
+      state.currentSavedMatchId = res.matchId;
+      if (commentaryIncludedInSave && state.commentaryRunToken === saveToken) {
+        state.commentaryMeta = { ...state.commentaryMeta, persisted: true };
+        renderCommentaryCard();
+      } else if (
+        !commentaryIncludedInSave &&
+        state.commentaryRunToken === saveToken &&
+        state.currentAiCommentary &&
+        !state.commentaryMeta.persisted
+      ) {
+        // Commentary finished generating while POST /matches was in-flight: sync via PATCH
+        try {
+          await MatchStore.saveCommentary(res.matchId, state.currentAiCommentary);
+          if (state.commentaryRunToken === saveToken) {
+            state.commentaryMeta = { ...state.commentaryMeta, persisted: true };
+            renderCommentaryCard();
+          }
+        } catch (_) {
+          // Best-effort sync
+        }
+      }
+      MatchStore.updateUrlMatchParam(res.matchId);
+      renderSavedMatchBar();
+
+      const shareUrl = MatchStore.buildShareUrl(res.matchId);
+      const copied = await MatchStore.copyToClipboard(shareUrl);
+      showMatchNotice(
+        copied
+          ? `对局已保存（ID: ${res.matchId}），分享链接已复制到剪贴板！`
+          : `对局已保存（ID: ${res.matchId}），可直接分享当前地址栏链接。`,
+        'success',
+        5000
+      );
+    } catch (err) {
+      showMatchNotice(err.message || '保存对局失败，请稍后重试。', 'error', 7000);
+      renderSavedMatchBar();
+    } finally {
+      state.isSavingMatch = false;
+      renderSavedMatchBar();
+    }
+  }
+
+  function rerunActiveReplayWithNewSeed() {
+    if (!state.activeReplaySnapshot || !MatchStore) {
+      launchSimulation(true);
+      return;
+    }
+    const snap = state.activeReplaySnapshot;
+    const nextConfig = {
+      ...snap.config,
+      seed: Math.floor(Math.random() * 1e9),
+    };
+    state.currentSavedMatchId = null;
+    resetCommentaryState(null);
+    MatchStore.updateUrlMatchParam(null);
+
+    try {
+      const { sim, replaySnapshot } = MatchStore.runWithSnapshot({
+        config: nextConfig,
+        personasSnapshot: snap.personasSnapshot,
+      });
+      state.activeReplaySnapshot = replaySnapshot;
+      applySimulationToViews(sim, true);
+    } catch (err) {
+      showMatchNotice(err.message || '换种子重跑失败。', 'error', 6000);
+    }
+  }
+
+  async function loadSavedMatchById(rawInput, { silentNotice = false } = {}) {
+    if (!MatchStore) return { ok: false, error: '对局存储模块未加载。' };
+    let matchId = String(rawInput || '').trim();
+    // Allow pasting full share URLs like https://.../prisoner/?match=abc123456
+    if (matchId.includes('match=')) {
+      try {
+        const parsed = new URL(matchId, window.location.origin);
+        matchId = (parsed.searchParams.get('match') || '').trim();
+      } catch (_) {
+        const m = matchId.match(/[?&]match=([^&#]+)/);
+        if (m) matchId = decodeURIComponent(m[1]).trim();
+      }
+    }
+    if (!matchId) {
+      const msg = '请输入有效的对局 ID。';
+      if (!silentNotice) showMatchNotice(msg, 'warn', 4500);
+      return { ok: false, error: msg };
+    }
+
+    try {
+      const data = await MatchStore.fetchMatch(matchId);
+      const record = data && data.match;
+      if (!record || !record.config) {
+        throw new Error('服务器返回的对局数据不完整。');
+      }
+
+      const { sim, replaySnapshot } = MatchStore.runWithSnapshot({
+        config: record.config,
+        personasSnapshot: record.personasSnapshot || [],
+      });
+
+      state.currentSavedMatchId = record.id;
+      resetCommentaryState(record.aiCommentary || null);
+      state.activeReplaySnapshot = replaySnapshot;
+      MatchStore.updateUrlMatchParam(record.id);
+
+      closeMatchHistoryModal();
+      hideMatchNotice();
+      applySimulationToViews(sim, true);
+      return { ok: true, matchId: record.id };
+    } catch (err) {
+      const msg =
+        err.status === 404
+          ? `未找到对局「${matchId}」：该 ID 可能不存在或已因容量轮转被清理。`
+          : err.message || `载入对局「${matchId}」失败。`;
+      if (!silentNotice) {
+        showMatchNotice(msg, err.status === 404 ? 'warn' : 'error', 8000);
+      }
+      if (state.stage !== 'results' && state.stage !== 'arena') {
+        MatchStore.updateUrlMatchParam(null);
+      }
+      return { ok: false, error: msg };
+    }
+  }
+
+  function setHistoryModalError(msg) {
+    const el = $('history-modal-error');
+    if (!el) return;
+    if (!msg) {
+      el.classList.add('hidden');
+      el.textContent = '';
+    } else {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function closeMatchHistoryModal() {
+    const modal = $('match-history-modal');
+    if (modal) modal.classList.add('hidden');
+    setHistoryModalError('');
+  }
+
+  async function openMatchHistoryModal() {
+    const modal = $('match-history-modal');
+    if (!modal || !MatchStore) return;
+    modal.classList.remove('hidden');
+    setHistoryModalError('');
+    await refreshMatchHistory();
+  }
+
+  async function refreshMatchHistory() {
+    const listEl = $('match-history-list');
+    const storageBox = $('match-storage-box');
+    if (!listEl || !MatchStore) return;
+
+    listEl.innerHTML = '<div class="match-history-empty">正在加载最近对局...</div>';
+
+    try {
+      const data = await MatchStore.listMatches(30);
+      const items = Array.isArray(data.matches) ? data.matches : [];
+      const storage = data.storage || null;
+
+      if (storage && storageBox) {
+        const count = Number(storage.count) || 0;
+        const maxCount = Math.max(1, Number(storage.maxCount) || 500);
+        const pct = Math.min(100, Math.round((count / maxCount) * 100));
+        $('match-storage-counts').textContent = `已存 ${count} / ${maxCount} 场`;
+        const fillEl = $('match-storage-fill');
+        fillEl.style.width = `${pct}%`;
+        fillEl.classList.toggle('is-high', pct >= 85);
+        $('match-storage-bytes').textContent = `已占用 ${MatchStore.formatBytes(
+          storage.totalBytes
+        )} / ${MatchStore.formatBytes(storage.maxTotalBytes)}`;
+        storageBox.classList.remove('hidden');
+      }
+
+      if (items.length === 0) {
+        listEl.innerHTML =
+          '<div class="match-history-empty">还没有保存过对局。跑完一局后点击复盘页「🔗 保存并分享本局」即可永久留档。</div>';
+        return;
+      }
+
+      listEl.innerHTML = items
+        .map((item) => {
+          const s = item.summary || {};
+          const isEco = s.mode === 'eco_evolution';
+          const isCurrent = state.currentSavedMatchId === item.id;
+          const modeLabel = MatchStore.formatModeLabel(s.mode);
+          const title = s.verdictTitle || s.winnerName || modeLabel;
+          const coopText =
+            typeof s.coopRate === 'number' ? `合作率 ${(s.coopRate * 100).toFixed(1)}%` : '';
+          const roundsText = isEco
+            ? `${s.macroRounds || 0} 代 · ${s.totalPrisoners || 0}→${s.finalPopulation ?? '?'}人`
+            : `${s.totalPrisoners || 0} 人 · ${s.macroRounds || 0}×${s.subRounds || 0}`;
+          const participantsHtml = (Array.isArray(s.participants) ? s.participants : [])
+            .slice(0, 6)
+            .map((p) => {
+              const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(p.color || '') ? p.color : '';
+              const dotStyle = safeColor ? `background:${safeColor};` : '';
+              const countStr = isEco
+                ? `${p.initialCount ?? 0}→${p.finalCount ?? 0}`
+                : `${p.initialCount ?? 0}人`;
+              return `
+                <span class="match-participant-chip">
+                  <span class="match-participant-dot" style="${dotStyle}"></span>
+                  <span>${escapeHtml(p.name || p.id)} ${escapeHtml(countStr)}</span>
+                </span>`;
+            })
+            .join('');
+
+          return `
+            <button type="button" class="match-history-card ${isCurrent ? 'is-current' : ''}" data-load-match="${escapeHtml(item.id)}">
+              <div class="match-card-head">
+                <div class="match-card-head-left">
+                  <span class="match-mode-pill ${isEco ? 'is-eco' : 'is-tourney'}">${escapeHtml(modeLabel)}</span>
+                  <span class="match-card-id">#${escapeHtml(item.id)}</span>
+                  ${item.hasCommentary ? '<span class="match-ai-pill">✨ 含 AI 战报</span>' : ''}
+                  ${isCurrent ? '<span class="match-current-pill">当前查看</span>' : ''}
+                </div>
+                <span class="match-card-time">${escapeHtml(MatchStore.formatMatchTime(item.createdAt))}</span>
+              </div>
+              <div class="match-card-verdict">
+                <span class="match-card-title">${escapeHtml(title)}</span>
+                <span class="match-card-stats">${escapeHtml(roundsText)}${coopText ? ` · ${escapeHtml(coopText)}` : ''}</span>
+              </div>
+              ${participantsHtml ? `<div class="match-card-participants">${participantsHtml}</div>` : ''}
+            </button>`;
+        })
+        .join('');
+
+      listEl.querySelectorAll('[data-load-match]').forEach((card) => {
+        card.addEventListener('click', async () => {
+          setHistoryModalError('');
+          const res = await loadSavedMatchById(card.dataset.loadMatch, { silentNotice: true });
+          if (!res.ok) {
+            setHistoryModalError(res.error || '载入该对局失败。');
+          }
+        });
+      });
+    } catch (err) {
+      setHistoryModalError(err.message || '无法加载历史战绩。');
+      listEl.innerHTML =
+        '<div class="match-history-empty">当前无法连接到对局存储后端（<code>/prisoner/api/matches</code>）。</div>';
+    }
+  }
+
+  async function handleLoadMatchByInput() {
+    const input = $('input-load-match-id');
+    if (!input) return;
+    const val = input.value.trim();
+    if (!val) {
+      setHistoryModalError('请输入对局 ID 或分享链接。');
+      input.focus();
+      return;
+    }
+    setHistoryModalError('');
+    const btn = $('btn-load-match-id');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '载入中...';
+    try {
+      const res = await loadSavedMatchById(val, { silentNotice: true });
+      if (res.ok) {
+        input.value = '';
+      } else {
+        setHistoryModalError(res.error || '未能载入该对局，请稍后重试。');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  }
+
+  /* ==================== AI COMMENTARY & CHART SPOTLIGHT (P1) ==================== */
+  let _autoCommentaryTimer = null;
+
+  function cancelAutoCommentaryTimer() {
+    if (_autoCommentaryTimer !== null) {
+      clearTimeout(_autoCommentaryTimer);
+      _autoCommentaryTimer = null;
+    }
+  }
+
+  function clearCommentarySpotlights() {
+    if (Commentary && typeof Commentary.clearChartSpotlights === 'function') {
+      Commentary.clearChartSpotlights([popChart, stratChart, indChart]);
+    }
+  }
+
+  function handleHighlightCommentaryRange(range) {
+    if (!Commentary || !state.sim || state.stage !== 'results') return;
+    Commentary.spotlightCharts([popChart, stratChart, indChart], state.sim, range);
+  }
+
+  function resetCommentaryState(cachedText) {
+    cancelAutoCommentaryTimer();
+    clearCommentarySpotlights();
+    state.commentaryRunToken++;
+    if (typeof cachedText === 'string' && cachedText.trim()) {
+      state.currentAiCommentary = cachedText.trim();
+      state.commentaryStatus = 'ready';
+      state.commentaryMeta = { model: 'cached', cached: true, persisted: true };
+      state.commentaryError = '';
+      state.commentaryAutoAttempted = true;
+    } else {
+      state.currentAiCommentary = null;
+      state.commentaryStatus = 'idle';
+      state.commentaryMeta = { model: '', cached: false, persisted: false };
+      state.commentaryError = '';
+      state.commentaryAutoAttempted = false;
+    }
+  }
+
+  function scheduleAutoCommentaryIfNeeded() {
+    cancelAutoCommentaryTimer();
+    if (
+      state.stage !== 'results' ||
+      !state.sim ||
+      !Commentary ||
+      !state.autoCommentaryEnabled ||
+      state.commentaryAutoAttempted ||
+      state.commentaryStatus !== 'idle' ||
+      state.currentAiCommentary
+    ) {
+      return;
+    }
+    const scheduledToken = state.commentaryRunToken;
+    _autoCommentaryTimer = setTimeout(() => {
+      _autoCommentaryTimer = null;
+      if (
+        state.stage !== 'results' ||
+        !state.sim ||
+        state.commentaryRunToken !== scheduledToken ||
+        !state.autoCommentaryEnabled ||
+        state.commentaryAutoAttempted ||
+        state.commentaryStatus !== 'idle' ||
+        state.currentAiCommentary
+      ) {
+        return;
+      }
+      state.commentaryAutoAttempted = true;
+      handleGenerateCommentary();
+    }, 450);
+  }
+
+  function handleToggleAutoCommentary(enabled) {
+    state.autoCommentaryEnabled = Boolean(enabled);
+    if (Commentary) {
+      Commentary.setAutoCommentaryEnabled(state.autoCommentaryEnabled);
+    }
+    if (!state.autoCommentaryEnabled) {
+      cancelAutoCommentaryTimer();
+      renderCommentaryCard();
+      return;
+    }
+    renderCommentaryCard();
+    if (
+      state.stage === 'results' &&
+      state.sim &&
+      state.commentaryStatus === 'idle' &&
+      !state.currentAiCommentary
+    ) {
+      state.commentaryAutoAttempted = true;
+      handleGenerateCommentary();
+    }
+  }
+
+  function renderCommentaryCard() {
+    const container = $('ai-commentary-card');
+    if (!container || !Commentary) return;
+    clearCommentarySpotlights();
+    Commentary.renderCard(container, {
+      status: state.commentaryStatus,
+      commentary: state.currentAiCommentary || '',
+      model: state.commentaryMeta.model || '',
+      cached: Boolean(state.commentaryMeta.cached),
+      persisted: Boolean(state.commentaryMeta.persisted),
+      error: state.commentaryError || '',
+      autoEnabled: state.autoCommentaryEnabled,
+      sim: state.sim,
+      onGenerate: () => handleGenerateCommentary(),
+      onToggleAuto: handleToggleAutoCommentary,
+      onHighlightRange: handleHighlightCommentaryRange,
+      onClearHighlight: clearCommentarySpotlights,
+    });
+  }
+
+  async function handleGenerateCommentary() {
+    if (
+      !state.sim ||
+      !Commentary ||
+      state.commentaryStatus === 'loading' ||
+      state.currentAiCommentary
+    ) {
+      return;
+    }
+
+    cancelAutoCommentaryTimer();
+    state.commentaryAutoAttempted = true;
+
+    const myToken = state.commentaryRunToken;
+    const targetMatchId = state.currentSavedMatchId || null;
+
+    state.commentaryStatus = 'loading';
+    state.commentaryError = '';
+    renderCommentaryCard();
+
+    try {
+      const digest =
+        state.activeReplaySnapshot && MatchStore
+          ? MatchStore.withReplayOverlay(() => Commentary.buildDigest(state.sim))
+          : Commentary.buildDigest(state.sim);
+
+      const res = await Commentary.requestCommentary({
+        digest,
+        matchId: targetMatchId,
+      });
+
+      // Discard stale response if user switched to a different match while awaiting Gemini
+      if (state.commentaryRunToken !== myToken) return;
+
+      const text = (res && res.commentary) || '';
+      const persisted = Boolean(res && res.persisted);
+
+      state.currentAiCommentary = text;
+      state.commentaryStatus = 'ready';
+      state.commentaryMeta = {
+        model: (res && res.model) || '',
+        cached: Boolean(res && res.cached),
+        persisted,
+      };
+      state.commentaryError = '';
+      renderCommentaryCard();
+
+      // Edge case: user saved the match while commentary generation was still in-flight
+      if (!persisted && !targetMatchId && state.currentSavedMatchId && MatchStore && text) {
+        try {
+          await MatchStore.saveCommentary(state.currentSavedMatchId, text);
+          if (state.commentaryRunToken === myToken) {
+            state.commentaryMeta = { ...state.commentaryMeta, persisted: true };
+            renderCommentaryCard();
+          }
+        } catch (_) {
+          // Best-effort sync; commentary remains visible locally
+        }
+      }
+    } catch (err) {
+      if (state.commentaryRunToken !== myToken) return;
+      state.commentaryStatus = 'error';
+      state.commentaryError = err.message || '生成 AI 战报解说失败，请稍后重试。';
+      renderCommentaryCard();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

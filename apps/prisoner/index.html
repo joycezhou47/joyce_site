@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>囚徒困境模拟器 — Prisoner's Dilemma Lab</title>
-  <link rel="stylesheet" href="./styles.css?v=20261219" />
+  <link rel="stylesheet" href="./styles.css?v=20261228d" />
+  <link rel="stylesheet" href="./css/matches.css?v=20261228d" />
+  <link rel="stylesheet" href="./css/commentary.css?v=20261228d" />
 </head>
 <body>
   <header class="topbar">
@@ -19,21 +21,28 @@
         </div>
       </div>
 
-      <nav class="stage-nav" aria-label="模拟阶段">
-        <button type="button" class="stage-pill active" data-stage="config">
-          <span class="stage-num">1</span> 赛前配置
+      <div class="topbar-right">
+        <nav class="stage-nav" aria-label="模拟阶段">
+          <button type="button" class="stage-pill active" data-stage="config">
+            <span class="stage-num">1</span> 赛前配置
+          </button>
+          <button type="button" class="stage-pill" data-stage="arena" disabled>
+            <span class="stage-num">2</span> 厮杀实况
+          </button>
+          <button type="button" class="stage-pill" data-stage="results" disabled>
+            <span class="stage-num">3</span> 复盘分析
+          </button>
+        </nav>
+        <button type="button" id="btn-open-history-topbar" class="btn-history-nav" title="查看最近保存的对局记录或按 ID 回放">
+          📜 历史战绩
         </button>
-        <button type="button" class="stage-pill" data-stage="arena" disabled>
-          <span class="stage-num">2</span> 厮杀实况
-        </button>
-        <button type="button" class="stage-pill" data-stage="results" disabled>
-          <span class="stage-num">3</span> 复盘分析
-        </button>
-      </nav>
+      </div>
     </div>
   </header>
 
   <main class="app-main">
+    <div id="match-notice-banner" class="match-notice hidden" role="status" aria-live="polite"></div>
+
     <!-- ==================== VIEW 1: CONFIGURATION ==================== -->
     <section id="view-config" class="view-section">
       <div class="config-shell">
@@ -357,9 +366,12 @@
         <div class="results-title">
           <h2>赛后复盘与博弈分析</h2>
           <p id="results-meta" class="results-meta"></p>
+          <div id="match-saved-bar" class="match-saved-bar hidden"></div>
         </div>
 
         <div class="btn-group" style="flex-wrap:wrap;">
+          <button type="button" id="btn-save-share-match" class="btn btn-sm">🔗 保存并分享本局</button>
+          <button type="button" id="btn-open-history-results" class="btn btn-sm">📜 历史战绩</button>
           <button type="button" id="btn-replay-arena" class="btn btn-sm">▶ 重播厮杀画面</button>
           <button type="button" id="btn-rerun-seed" class="btn btn-sm">↻ 换种子再跑一局</button>
           <button type="button" id="btn-results-to-config" class="btn btn-primary btn-sm">← 重新配置</button>
@@ -371,6 +383,9 @@
 
       <!-- KPI strip -->
       <div id="kpi-grid" class="kpi-grid"></div>
+
+      <!-- AI Post-Match Commentary Card (directly below KPI strip, linked to charts below) -->
+      <div id="ai-commentary-card" class="ai-commentary-card"></div>
 
       <!-- Primary Results Tab Switcher: Strategy vs Individual -->
       <div class="results-tab-bar" role="tablist" aria-label="复盘维度">
@@ -681,11 +696,59 @@
     </div>
   </div>
 
-  <script defer src="./js/strategies.js?v=20261219"></script>
-  <script defer src="./js/rule_engine.js?v=20261219"></script>
-  <script defer src="./js/engine.js?v=20261219"></script>
-  <script defer src="./js/arena.js?v=20261219"></script>
-  <script defer src="./js/charts.js?v=20261219"></script>
-  <script defer src="./js/app.js?v=20261219b"></script>
+  <!-- ==================== MODAL: MATCH HISTORY & LOAD BY ID ==================== -->
+  <div id="match-history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+    <div class="modal-dialog match-history-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="history-modal-title" class="modal-title">历史战绩与按 ID 回放</h3>
+          <p class="modal-subtitle">每一场保存的对局都记录了完整种子与自定义人格快照，点击即可 100% 精准复现。</p>
+        </div>
+        <button type="button" id="btn-close-history-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+      </div>
+
+      <div id="history-modal-error" class="modal-alert alert-error hidden"></div>
+
+      <div class="modal-body">
+        <div class="form-field">
+          <label class="form-label" for="input-load-match-id">按对局 ID 快速载入</label>
+          <div class="match-load-row">
+            <input
+              id="input-load-match-id"
+              class="form-input match-load-input"
+              type="text"
+              maxlength="256"
+              placeholder="输入对局 ID（例如 k7m9p2x4q）或粘贴分享链接..."
+            />
+            <button type="button" id="btn-load-match-id" class="btn btn-primary btn-sm">载入回放</button>
+          </div>
+        </div>
+
+        <div id="match-storage-box" class="match-storage-box hidden">
+          <div class="match-storage-top">
+            <span>服务器对局容量（满额自动 FIFO 轮转最早记录）</span>
+            <span id="match-storage-counts" class="match-storage-counts">已存 0 / 500 场</span>
+          </div>
+          <div class="match-storage-track">
+            <div id="match-storage-fill" class="match-storage-fill" style="width:0%;"></div>
+          </div>
+          <div id="match-storage-bytes" class="match-storage-bytes"></div>
+        </div>
+
+        <div id="match-history-list" class="match-history-list">
+          <div class="match-history-empty">正在加载最近对局...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="./js/strategies.js?v=20261228d"></script>
+  <script defer src="./js/rule_engine.js?v=20261228d"></script>
+  <script defer src="./js/engine.js?v=20261228d"></script>
+  <script defer src="./js/arena.js?v=20261228d"></script>
+  <script defer src="./js/charts.js?v=20261228d"></script>
+  <script defer src="./js/match_store.js?v=20261228d"></script>
+  <script defer src="./js/commentary.js?v=20261228d"></script>
+  <script defer src="./js/app.js?v=20261228d"></script>
 </body>
 </html>

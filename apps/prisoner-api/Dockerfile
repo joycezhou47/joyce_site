@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY blueprint.py gemini_compiler.py main.py ./
+COPY blueprint.py gemini_compiler.py matches.py commentary.py main.py ./
 
 RUN mkdir -p /app/data
 

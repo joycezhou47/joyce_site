@@ -24,11 +24,13 @@ from blueprint import (
     run_audition,
     validate_and_normalize_blueprint,
 )
+from commentary import init_commentary_db, router as commentary_router
 from gemini_compiler import (
     DEFAULT_GEMINI_MODEL,
     GeminiCompileError,
     compile_persona_with_gemini,
 )
+from matches import init_matches_db, router as matches_router
 
 SQLITE_PATH = os.getenv("SQLITE_PATH", "/app/data/prisoner.sqlite3")
 INVITE_CODE = os.getenv("PRISONER_INVITE_CODE", "").strip()
@@ -40,9 +42,12 @@ app = FastAPI(title="Prisoner's Dilemma Custom Persona API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+app.include_router(matches_router)
+app.include_router(commentary_router)
 
 # Simple sliding-window per-IP rate limiter for LLM compile calls
 _compile_hits: dict[str, deque[float]] = defaultdict(deque)
@@ -76,6 +81,8 @@ def init_db():
             )
             """
         )
+    init_matches_db()
+    init_commentary_db()
 
 
 init_db()

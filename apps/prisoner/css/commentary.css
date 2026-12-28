@@ -1,0 +1,459 @@
+/* ==========================================================================
+   P1: On-Demand AI Post-Match Commentary Card Styles
+   Uses ONLY :root CSS variables from styles.css (zero hardcoded hex/rgb).
+   ========================================================================== */
+
+.ai-commentary-card {
+  margin-bottom: 1rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.ai-commentary-card.is-ready {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+}
+
+.ai-commentary-card.is-error {
+  border-color: var(--red);
+}
+
+.ai-commentary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ai-commentary-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ai-commentary-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ai-commentary-sub {
+  margin: 0.12rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.ai-commentary-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+}
+
+.ai-commentary-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.52rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: var(--mono);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.ai-commentary-badge.is-cached {
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.ai-commentary-badge.is-model {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ai-commentary-badge.is-persisted {
+  background: var(--surface-2);
+  border-color: var(--purple);
+  color: var(--purple);
+}
+
+.ai-commentary-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.btn-ai-generate {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.44rem 0.92rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--accent-glow);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-ai-generate:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.btn-ai-generate:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Auto-commentary preference switch */
+.ai-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.ai-auto-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.ai-auto-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.ai-auto-toggle-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  transition: background 0.16s ease, border-color 0.16s ease;
+  flex-shrink: 0;
+}
+
+.ai-auto-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.ai-auto-toggle-input:checked + .ai-auto-toggle-track {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+}
+
+.ai-auto-toggle-input:checked + .ai-auto-toggle-track .ai-auto-toggle-thumb {
+  transform: translateX(12px);
+  background: var(--accent);
+}
+
+.ai-auto-toggle-input:focus-visible + .ai-auto-toggle-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ai-auto-toggle-label {
+  white-space: nowrap;
+}
+
+.ai-commentary-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.82rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.83rem;
+}
+
+.ai-commentary-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  flex-shrink: 0;
+  animation: aiCommentarySpin 0.8s linear infinite;
+}
+
+@keyframes aiCommentarySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-commentary-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.78rem 0.92rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.ai-commentary-para {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.68;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Structured punchy highlight sections */
+.ai-commentary-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.commentary-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding: 0.68rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.commentary-section-hdr {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.commentary-section-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.54rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.commentary-section-tag.is-opening {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.commentary-section-tag.is-turning {
+  background: var(--amber-soft);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.commentary-section-tag.is-verdict {
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.commentary-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.commentary-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.22rem 0.42rem;
+  margin: 0 -0.42rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  font-size: 0.87rem;
+  line-height: 1.55;
+  color: var(--text);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.commentary-item.is-interactive {
+  cursor: pointer;
+}
+
+.commentary-item.is-interactive:hover,
+.commentary-item.is-interactive:focus-visible,
+.commentary-item.is-active {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  outline: none;
+}
+
+.commentary-round-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0.06rem 0.46rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.commentary-item.is-active .commentary-round-pill {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+}
+
+.commentary-bullet-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+  transform: translateY(-1px);
+}
+
+.commentary-item.is-active .commentary-bullet-dot {
+  background: var(--accent);
+}
+
+.commentary-item-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.ai-commentary-hover-hint {
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-align: right;
+  padding-right: 0.15rem;
+}
+
+/* Pure-DOM Chart Spotlight Overlay inside .chart-wrap (zero charts.js edits) */
+.commentary-chart-spotlight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 6;
+  background: var(--accent-glow);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  border-radius: var(--radius-sm);
+  opacity: 0;
+  transition: left 0.16s ease, width 0.16s ease, opacity 0.16s ease;
+}
+
+.commentary-chart-spotlight.is-visible {
+  opacity: 1;
+}
+
+.commentary-spotlight-pill {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.08rem 0.46rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.commentary-spotlight-pill.is-align-left {
+  left: 4px;
+  transform: none;
+}
+
+.commentary-spotlight-pill.is-align-right {
+  left: auto;
+  right: 4px;
+  transform: none;
+}
+
+.ai-commentary-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--red-soft);
+  border: 1px solid var(--red);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.ai-commentary-error-text {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .ai-commentary-card {
+    padding: 0.8rem 0.85rem;
+  }
+  .ai-commentary-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ai-commentary-actions {
+    justify-content: flex-start;
+  }
+}
