@@ -304,27 +304,27 @@
         center.radius * 1.35
       );
       if (isEco && frame.totalAlive === 0) {
-        bgGrad.addColorStop(0, 'rgba(159, 18, 57, 0.24)');
-        bgGrad.addColorStop(0.65, 'rgba(15, 23, 42, 0.12)');
-        bgGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        bgGrad.addColorStop(0, 'rgba(255, 92, 108, 0.22)');
+        bgGrad.addColorStop(0.65, 'rgba(9, 11, 14, 0.14)');
+        bgGrad.addColorStop(1, 'rgba(9, 11, 14, 0)');
       } else {
-        bgGrad.addColorStop(0, 'rgba(30, 58, 138, 0.20)');
-        bgGrad.addColorStop(0.65, 'rgba(15, 23, 42, 0.08)');
-        bgGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        bgGrad.addColorStop(0, 'rgba(56, 226, 181, 0.10)');
+        bgGrad.addColorStop(0.65, 'rgba(9, 11, 14, 0.08)');
+        bgGrad.addColorStop(1, 'rgba(9, 11, 14, 0)');
       }
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
       // Decorative arena guide rings
       ctx.save();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.arc(center.x, center.y, center.radius, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.setLineDash([4, 6]);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.11)';
+      ctx.strokeStyle = 'rgba(56, 226, 181, 0.13)';
       ctx.beginPath();
       ctx.arc(center.x, center.y, center.radius * 0.56, 0, Math.PI * 2);
       ctx.stroke();
@@ -522,15 +522,15 @@
           // Node dark body + muted track ring
           ctx.beginPath();
           ctx.arc(pos.x, pos.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = '#090b0e';
           ctx.fill();
           ctx.lineWidth = isHovered ? 3 : 2.2;
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
           ctx.stroke();
 
           // Circular energy gauge arc
           if (energyRatio > 0.01 && !justDied) {
-            const arcColor = curEnergy <= 18 ? '#f43f5e' : energyRatio >= 0.88 ? '#34d399' : p.color;
+            const arcColor = curEnergy <= 18 ? '#ff5c6c' : energyRatio >= 0.88 ? '#38e2b5' : p.color;
             ctx.beginPath();
             ctx.arc(
               pos.x,
@@ -544,13 +544,16 @@
             ctx.stroke();
           }
 
-          // Inner colored core
-          ctx.beginPath();
-          ctx.arc(pos.x, pos.y, Math.max(2.2, r * 0.56), 0, Math.PI * 2);
-          ctx.fillStyle = justDied ? 'rgba(244, 63, 94, 0.45)' : hexToRgba(p.color, isBye ? 0.35 : 0.85);
-          ctx.fill();
+          const stratObj = global.PDSim && global.PDSim.strategyRegistry
+            ? global.PDSim.strategyRegistry.get(p.strategyId)
+            : null;
+          const canDrawAvatar = !justDied && r >= 10.5 && global.PDSim && global.PDSim.Avatars;
 
           if (justDied) {
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, Math.max(2.2, r * 0.56), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 92, 108, 0.42)';
+            ctx.fill();
             ctx.strokeStyle = '#fda4af';
             ctx.lineWidth = 1.8;
             const cr = Math.max(3, r * 0.42);
@@ -560,12 +563,35 @@
             ctx.moveTo(pos.x + cr, pos.y - cr);
             ctx.lineTo(pos.x - cr, pos.y + cr);
             ctx.stroke();
-          } else if (n <= 32) {
-            ctx.fillStyle = '#f8fafc';
-            ctx.font = `700 ${n <= 18 ? 9.5 : 8.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(String(Math.round(curEnergy)), pos.x, pos.y + 0.5);
+          } else if (canDrawAvatar) {
+            global.PDSim.Avatars.drawCanvasAvatar(
+              ctx,
+              stratObj || { id: p.strategyId, color: p.color },
+              pos.x,
+              pos.y,
+              r * 0.78,
+              isBye ? hexToRgba(p.color, 0.55) : p.color
+            );
+            if (n <= 24) {
+              ctx.fillStyle = 'rgba(197, 206, 216, 0.88)';
+              ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'top';
+              ctx.fillText(String(Math.round(curEnergy)), pos.x, pos.y + r + 3.5);
+            }
+          } else {
+            // Inner colored core for dense populations
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, Math.max(2.2, r * 0.56), 0, Math.PI * 2);
+            ctx.fillStyle = hexToRgba(p.color, isBye ? 0.35 : 0.85);
+            ctx.fill();
+            if (n <= 32) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = `700 ${n <= 18 ? 9.5 : 8.5}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(String(Math.round(curEnergy)), pos.x, pos.y + 0.5);
+            }
           }
 
           if (isBye && !justDied) {
@@ -592,28 +618,42 @@
           }
 
           // Node body
+          const nr = isHovered ? nodeRadius + 2.5 : nodeRadius;
           ctx.save();
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y, isHovered ? nodeRadius + 2.5 : nodeRadius, 0, Math.PI * 2);
-          ctx.fillStyle = '#0f172a';
+          ctx.arc(pos.x, pos.y, nr, 0, Math.PI * 2);
+          ctx.fillStyle = '#090b0e';
           ctx.fill();
           ctx.lineWidth = isHovered ? 3 : 2.2;
           ctx.strokeStyle = p.color;
           ctx.stroke();
 
-          // Inner colored core
-          ctx.beginPath();
-          ctx.arc(pos.x, pos.y, Math.max(2.5, nodeRadius * 0.56), 0, Math.PI * 2);
-          ctx.fillStyle = hexToRgba(p.color, isBye ? 0.35 : 0.85);
-          ctx.fill();
+          const stratObj = global.PDSim && global.PDSim.strategyRegistry
+            ? global.PDSim.strategyRegistry.get(p.strategyId)
+            : null;
+          if (nr >= 10.5 && global.PDSim && global.PDSim.Avatars) {
+            global.PDSim.Avatars.drawCanvasAvatar(
+              ctx,
+              stratObj || { id: p.strategyId, color: p.color },
+              pos.x,
+              pos.y,
+              nr * 0.78,
+              isBye ? hexToRgba(p.color, 0.55) : p.color
+            );
+          } else {
+            // Inner colored core
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, Math.max(2.5, nodeRadius * 0.56), 0, Math.PI * 2);
+            ctx.fillStyle = hexToRgba(p.color, isBye ? 0.35 : 0.85);
+            ctx.fill();
 
-          // Prisoner per-strategy index inside node for clean readability
-          if (n <= 32) {
-            ctx.fillStyle = '#f8fafc';
-            ctx.font = `600 ${n <= 18 ? 10 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(String(p.strategyIndex), pos.x, pos.y + 0.5);
+            if (n <= 32) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = `600 ${n <= 18 ? 10 : 9}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(String(p.strategyIndex), pos.x, pos.y + 0.5);
+            }
           }
 
           if (isBye) {
@@ -635,8 +675,8 @@
         const badgeH = 54;
         const bx = center.x - badgeW / 2;
         const by = center.y - badgeH / 2;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.8)';
+        ctx.fillStyle = 'rgba(14, 17, 22, 0.95)';
+        ctx.strokeStyle = 'rgba(255, 92, 108, 0.8)';
         ctx.lineWidth = 1.6;
         this._roundRect(ctx, bx, by, badgeW, badgeH, 12);
         ctx.fill();
@@ -677,7 +717,7 @@
           if (by < 8) by = pos.y + nodeRadius + 10;
           bx = Math.max(8, Math.min(width - boxW - 8, bx));
 
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          ctx.fillStyle = 'rgba(14, 17, 22, 0.96)';
           ctx.strokeStyle = p.color;
           ctx.lineWidth = 1.2;
           this._roundRect(ctx, bx, by, boxW, boxH, 7);

@@ -1,25 +1,26 @@
 :root {
-  --bg: #080d1a;
-  --bg-elevated: #0f172a;
-  --surface: #151f34;
-  --surface-2: #1c2944;
-  --surface-hover: #243454;
-  --border: #283652;
-  --border-strong: #3b4d71;
-  --text: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --muted: #8b9bb4;
-  --accent: #38bdf8;
-  --accent-glow: rgba(56, 189, 248, 0.22);
-  --green: #10b981;
-  --green-soft: rgba(16, 185, 129, 0.16);
-  --red: #f43f5e;
-  --red-soft: rgba(244, 63, 94, 0.16);
-  --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.16);
-  --purple: #a855f7;
-  --radius: 14px;
-  --radius-sm: 9px;
+  --bg: #090b0e;
+  --bg-elevated: #0e1116;
+  --surface: #12161c;
+  --surface-2: #181d25;
+  --surface-hover: #1f2631;
+  --border: #242b35;
+  --border-strong: #374252;
+  --text: #eef2f6;
+  --text-secondary: #c5ced8;
+  --muted: #7f8c9b;
+  --accent: #38e2b5;
+  --accent-glow: rgba(56, 226, 181, 0.13);
+  --green: #38e2b5;
+  --green-soft: rgba(56, 226, 181, 0.12);
+  --red: #ff5c6c;
+  --red-soft: rgba(255, 92, 108, 0.13);
+  --amber: #f5b942;
+  --amber-soft: rgba(245, 185, 66, 0.13);
+  --purple: #c084fc;
+  --blue: #58b4ff;
+  --radius: 8px;
+  --radius-sm: 6px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
@@ -31,10 +32,11 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(30, 64, 175, 0.28), transparent 65%),
-    radial-gradient(ellipse 50% 40% at 90% 10%, rgba(16, 185, 129, 0.08), transparent 60%),
-    var(--bg);
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 32px 32px;
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
   line-height: 1.5;
@@ -50,9 +52,9 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 40;
-  backdrop-filter: blur(14px);
-  background: rgba(8, 13, 26, 0.82);
-  border-bottom: 1px solid rgba(40, 54, 82, 0.8);
+  backdrop-filter: blur(12px);
+  background: rgba(9, 11, 14, 0.88);
+  border-bottom: 1px solid var(--border);
 }
 
 .topbar-inner {
@@ -140,9 +142,9 @@ html, body {
 }
 
 .stage-pill.active {
-  background: var(--surface-2);
+  background: var(--accent-glow);
   color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  box-shadow: 0 0 0 1px rgba(56, 226, 181, 0.35);
 }
 
 .stage-pill:disabled {
@@ -176,11 +178,11 @@ html, body {
 
 /* Shared card & section styling */
 .panel {
-  background: rgba(21, 31, 52, 0.88);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 1.35rem 1.45rem;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
 .panel-header {
@@ -241,16 +243,18 @@ html, body {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #0ea5e9 0%, #3b82f6 100%);
-  border-color: rgba(56, 189, 248, 0.6);
-  color: #fff;
-  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.28);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #061511;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(56, 226, 181, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
-  border-color: #7dd3fc;
-  box-shadow: 0 8px 24px rgba(56, 189, 248, 0.36);
+  background: #58ecc4;
+  border-color: #58ecc4;
+  color: #04110d;
+  box-shadow: 0 6px 20px rgba(56, 226, 181, 0.32);
 }
 
 .btn-ghost {
@@ -323,14 +327,14 @@ html, body {
 .rules-toggle-btn.active {
   border-color: var(--accent);
   color: var(--accent);
-  background: rgba(56, 189, 248, 0.1);
+  background: var(--accent-glow);
 }
 
 .rules-q-icon {
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: rgba(148, 163, 184, 0.18);
+  background: rgba(148, 163, 184, 0.16);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -341,17 +345,18 @@ html, body {
 
 .rules-toggle-btn.active .rules-q-icon {
   background: var(--accent);
-  color: #080d1a;
+  color: #061511;
 }
 
 .rules-popover {
-  background: rgba(15, 23, 42, 0.94);
+  background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 0.95rem 1.15rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .rules-popover-head {
@@ -378,8 +383,8 @@ html, body {
   text-align: left;
   padding: 0.82rem 1.05rem;
   border-radius: var(--radius);
-  background: rgba(21, 31, 52, 0.82);
-  border: 1.5px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--border);
   color: var(--text);
   cursor: pointer;
   transition: all 0.16s ease;
@@ -388,19 +393,19 @@ html, body {
 
 .gameplay-card:hover {
   border-color: var(--border-strong);
-  background: rgba(28, 41, 68, 0.9);
+  background: var(--surface-2);
 }
 
 .gameplay-card.gameplay-eco.active {
   border-color: var(--green);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(14, 165, 233, 0.08) 100%);
-  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.28), 0 10px 26px rgba(16, 185, 129, 0.08);
+  background: linear-gradient(180deg, rgba(56, 226, 181, 0.1) 0%, var(--surface) 100%);
+  box-shadow: 0 0 0 1px rgba(56, 226, 181, 0.25);
 }
 
 .gameplay-card.gameplay-tournament.active {
-  border-color: var(--accent);
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.14) 0%, rgba(59, 130, 246, 0.08) 100%);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.28), 0 10px 26px rgba(56, 189, 248, 0.08);
+  border-color: var(--blue);
+  background: linear-gradient(180deg, rgba(88, 180, 255, 0.1) 0%, var(--surface) 100%);
+  box-shadow: 0 0 0 1px rgba(88, 180, 255, 0.25);
 }
 
 .gameplay-card-top {
@@ -497,15 +502,15 @@ html, body {
 }
 
 .btn-create-persona {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.38);
-  color: #7dd3fc;
+  background: var(--accent-glow);
+  border-color: rgba(56, 226, 181, 0.42);
+  color: var(--accent);
 }
 
 .btn-create-persona:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.22);
+  background: rgba(56, 226, 181, 0.22);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--text);
 }
 
 .library-toolbar {
@@ -599,22 +604,22 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.64rem 0.78rem;
-  border-radius: 10px;
+  gap: 0.72rem;
+  padding: 0.62rem 0.78rem;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .lib-row:hover {
-  background: rgba(28, 41, 68, 0.78);
+  background: var(--surface-2);
   border-color: var(--border-strong);
 }
 
 .lib-row.is-selected {
-  background: rgba(28, 41, 68, 0.52);
-  border-color: rgba(148, 163, 184, 0.36);
+  background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 
 .lib-row-main {
@@ -3373,4 +3378,94 @@ html, body {
   .arena-canvas-wrap {
     height: 360px;
   }
+}
+
+/* ==================== DEEP TELEMETRY LAB REFINEMENTS & AVATARS ==================== */
+.persona-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.lib-row:hover .persona-avatar,
+.pool-row:hover .persona-avatar {
+  transform: scale(1.04);
+}
+
+.strat-pill.strat-pill-avatar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.16rem 0.56rem 0.16rem 0.2rem;
+}
+
+.preview-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.preview-persona-avatar {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Telemetry Lab crisp surface harmony for legacy blue-tinted blocks */
+.launch-dock {
+  background: rgba(14, 17, 22, 0.94);
+  border-color: var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.modal-card,
+.modal-dialog {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.arena-canvas-wrap,
+.chart-wrap {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+
+.payoff-cell {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.payoff-cell.payoff-cc {
+  border-left: 3px solid var(--green);
+}
+
+.payoff-cell.payoff-dc {
+  border-left: 3px solid var(--amber);
+}
+
+.payoff-cell.payoff-dd {
+  border-left: 3px solid var(--red);
+}
+
+.kpi-card,
+.pool-row,
+.preset-chip,
+.results-hero-card,
+.results-tab-bar,
+.h2h-drill-card,
+.ind-card {
+  border-radius: var(--radius-sm);
+}
+
+.mono,
+.param-value-box,
+.kpi-value,
+.stepper-input {
+  font-variant-numeric: tabular-nums;
 }

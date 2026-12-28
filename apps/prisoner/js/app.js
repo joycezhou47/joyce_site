@@ -19,9 +19,15 @@
     PopulationChart,
     formatActionLabel,
     createCustomStrategyEntry,
+    Avatars,
     MatchStore,
     Commentary,
   } = global.PDSim;
+
+  function avatarHtml(strategy, opts) {
+    if (!Avatars || typeof Avatars.renderAvatarHtml !== 'function') return '';
+    return Avatars.renderAvatarHtml(strategy, opts);
+  }
 
   const API_BASE = (global.PRISONER_API_BASE || './api').replace(/\/+$/, '');
 
@@ -414,6 +420,7 @@
 
         return `
         <div class="lib-row ${inPool ? 'is-selected' : ''}" data-lib-row="${s.id}">
+          ${avatarHtml(s, { size: 36, neutral: !inPool })}
           <div class="lib-row-main">
             <div class="lib-row-head">
               <span class="lib-row-name">${escapeHtml(s.name)}</span>
@@ -465,9 +472,9 @@
         const pct = total > 0 ? Math.round((count / total) * 100) : 0;
         const sourceText = s.source === 'custom' ? `by ${s.author || '匿名'}` : '经典';
         return `
-        <div class="pool-row" data-pool-row="${s.id}">
+        <div class="pool-row" data-pool-row="${s.id}" style="border-left:3px solid ${s.color};">
           <div class="pool-row-left">
-            <span class="pool-color-swatch" style="background:${s.color}; box-shadow:0 0 8px ${s.color};"></span>
+            ${avatarHtml(s, { size: 32 })}
             <div class="pool-row-meta">
               <div class="pool-row-name-line">
                 <span class="pool-row-name">${escapeHtml(s.name)}</span>
@@ -1248,9 +1255,9 @@
               <tr style="opacity:${row.survived ? 1 : 0.78};">
                 <td><span class="rank-badge ${rank <= 3 ? 'rank-' + rank : ''}">${rank}</span></td>
                 <td>
-                  <span class="strat-pill" style="background:${strat.colorSoft}; color:${strat.color};">
-                    <span class="strat-dot" style="background:${strat.color}; box-shadow:none; width:7px; height:7px;"></span>
-                    ${escapeHtml(row.name)}
+                  <span class="strat-pill strat-pill-avatar" style="background:${strat.colorSoft}; color:${strat.color};">
+                    ${avatarHtml(strat, { size: 22 })}
+                    <span>${escapeHtml(row.name)}</span>
                   </span>
                 </td>
                 <td>
@@ -1305,9 +1312,9 @@
             <tr>
               <td><span class="rank-badge ${rank <= 3 ? 'rank-' + rank : ''}">${rank}</span></td>
               <td>
-                <span class="strat-pill" style="background:${strat.colorSoft}; color:${strat.color};">
-                  <span class="strat-dot" style="background:${strat.color}; box-shadow:none; width:7px; height:7px;"></span>
-                  ${escapeHtml(row.name)}
+                <span class="strat-pill strat-pill-avatar" style="background:${strat.colorSoft}; color:${strat.color};">
+                  ${avatarHtml(strat, { size: 22 })}
+                  <span>${escapeHtml(row.name)}</span>
                 </span>
               </td>
               <td class="mono">${row.count}</td>
@@ -2607,6 +2614,13 @@
     const bp = draft.blueprint;
     const aud = draft.audition;
 
+    const previewAvatarEl = $('preview-persona-avatar');
+    if (previewAvatarEl) {
+      previewAvatarEl.innerHTML = avatarHtml(
+        { id: 'custom_preview', name: draft.name, tag: bp.tag, blueprint: bp, color: '#38e2b5' },
+        { size: 42 }
+      );
+    }
     $('preview-persona-title').textContent = `${draft.name}（by ${draft.author}）`;
     $('preview-persona-tag').textContent = bp.tag || '社区自创';
     $('preview-persona-summary').textContent = bp.summary || draft.prompt;

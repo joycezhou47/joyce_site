@@ -3,56 +3,125 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Joyce Zhou — Personal Site</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <title>Joyce Zhou</title>
+  <link rel="stylesheet" href="/styles.css?v=20261228" />
 </head>
 <body>
-  <main class="container">
-    <header class="hero">
-      <p class="eyebrow">joycezhou.here</p>
-      <h1>Welcome!</h1>
-      <p class="subtitle">
-        A personal corner of the web hosting small apps, experiments, and fun side projects.
-      </p>
-    </header>
-
-    <section class="projects" aria-labelledby="projects-heading">
-      <h2 id="projects-heading">Apps &amp; Experiments</h2>
-      <div class="grid">
-        <a class="card" href="/funnyquiz/">
-          <div class="card-top">
-            <span class="badge">Live</span>
-            <span class="path">/funnyquiz/</span>
-          </div>
-          <h3>Funny Quiz</h3>
-          <p>你TM真的是多大的么 — A lighthearted UofT trivia quiz app powered by Django.</p>
-          <span class="cta">Launch quiz →</span>
-        </a>
-
-        <a class="card" href="/prisoner/">
-          <div class="card-top">
-            <span class="badge">Live</span>
-            <span class="path">/prisoner/</span>
-          </div>
-          <h3>囚徒困境模拟器</h3>
-          <p>Prisoner's Dilemma Lab — 多人格囚徒池博弈模拟器，支持循环赛、随机匹配、生态演化战（斩杀繁衍）、实时厮杀动画与人格对决下钻分析。</p>
-          <span class="cta">Launch simulator →</span>
-        </a>
-
-        <div class="card card-muted" aria-disabled="true">
-          <div class="card-top">
-            <span class="badge badge-muted">Coming Soon</span>
-            <span class="path">/next-project/</span>
-          </div>
-          <h3>More Projects</h3>
-          <p>New sub-URLs and backend experiments will appear here as they're added.</p>
+  <div class="page">
+    <header class="site-header">
+      <div class="header-row">
+        <h1 class="site-title"><a href="/">Joyce Zhou</a></h1>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" id="btn-en" class="lang-btn is-active" data-lang="en">EN</button>
+          <span class="lang-sep" aria-hidden="true">/</span>
+          <button type="button" id="btn-zh" class="lang-btn" data-lang="zh">中文</button>
         </div>
       </div>
-    </section>
+    </header>
 
-    <footer class="footer">
-      <p>Powered by Caddy &amp; Docker on <strong>joycezhou.here</strong></p>
+    <hr class="divider" />
+
+    <main>
+      <h2 class="section-title" data-i18n="section_things">Projects</h2>
+
+      <ul class="item-list">
+        <li class="item-row">
+          <span class="item-meta" data-i18n="p1_meta">2026</span>
+          <div class="item-body">
+            <a class="item-link" href="/prisoner/" data-i18n="p1_title">Prisoner's Dilemma Simulator</a>
+            <p class="item-desc" data-i18n="p1_desc">
+              An interactive simulator for iterated Prisoner's Dilemma, tournaments, and population evolution.
+            </p>
+          </div>
+        </li>
+
+        <li class="item-row">
+          <span class="item-meta" data-i18n="p2_meta">Earlier</span>
+          <div class="item-body">
+            <a class="item-link" href="/funnyquiz/" data-i18n="p2_title">Funny Quiz</a>
+            <p class="item-desc" data-i18n="p2_desc">
+              An old UofT trivia quiz from university.
+            </p>
+          </div>
+        </li>
+      </ul>
+    </main>
+
+    <hr class="divider footer-divider" />
+
+    <footer class="site-footer">
+      <span>joycezhou.here</span>
+      <nav class="footer-links" aria-label="Links">
+        <a href="https://github.com/joycezhou47" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/joycezhou1996/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+      </nav>
     </footer>
-  </main>
+  </div>
+
+  <script>
+    (function () {
+      var COPY = {
+        en: {
+          page_title: 'Joyce Zhou',
+          section_things: 'Projects',
+          p1_meta: '2026',
+          p1_title: "Prisoner's Dilemma Simulator",
+          p1_desc: "An interactive simulator for iterated Prisoner's Dilemma, tournaments, and population evolution.",
+          p2_meta: 'Earlier',
+          p2_title: 'Funny Quiz',
+          p2_desc: 'An old UofT trivia quiz from university.'
+        },
+        zh: {
+          page_title: 'Joyce Zhou',
+          section_things: '项目',
+          p1_meta: '2026',
+          p1_title: '囚徒困境模拟器',
+          p1_desc: '重复囚徒困境博弈与生态演化交互模拟器。',
+          p2_meta: '早期',
+          p2_title: 'Funny Quiz（你TM真的是多大的么）',
+          p2_desc: '大学时期做的一个多大问答小测验。'
+        }
+      };
+
+      function applyLang(lang) {
+        var code = lang === 'zh' ? 'zh' : 'en';
+        var dict = COPY[code];
+        document.documentElement.lang = code === 'zh' ? 'zh-CN' : 'en';
+        document.title = dict.page_title;
+
+        var nodes = document.querySelectorAll('[data-i18n]');
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute('data-i18n');
+          if (dict[key] !== undefined) {
+            nodes[i].textContent = dict[key];
+          }
+        }
+
+        var buttons = document.querySelectorAll('.lang-btn');
+        for (var j = 0; j < buttons.length; j++) {
+          var isCurrent = buttons[j].getAttribute('data-lang') === code;
+          buttons[j].classList.toggle('is-active', isCurrent);
+          buttons[j].setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+        }
+      }
+
+      var saved = null;
+      try {
+        saved = window.localStorage.getItem('joyce_site_lang');
+      } catch (e) {}
+      applyLang(saved === 'zh' ? 'zh' : 'en');
+
+      var btns = document.querySelectorAll('.lang-btn');
+      for (var k = 0; k < btns.length; k++) {
+        btns[k].addEventListener('click', function () {
+          var next = this.getAttribute('data-lang');
+          try {
+            window.localStorage.setItem('joyce_site_lang', next);
+          } catch (e) {}
+          applyLang(next);
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

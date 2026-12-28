@@ -433,7 +433,7 @@
         const bandColor =
           activeEntry && !activeEntry.isBye
             ? MATCH_OUTCOMES[activeEntry.outcomeType].color
-            : '#38bdf8';
+            : '#38e2b5';
 
         ctx.save();
         ctx.fillStyle = hexToRgba(bandColor, 0.16);
@@ -477,13 +477,13 @@
         const benchmarks =
           this.metric === 'energy'
             ? [
-                { val: ecoCfg.reproThreshold, color: '#10b981', label: `${ecoCfg.reproThreshold} 分裂繁衍线` },
+                { val: ecoCfg.reproThreshold, color: '#38e2b5', label: `${ecoCfg.reproThreshold} 分裂繁衍线` },
                 { val: ecoCfg.initialEnergy, color: '#64748b', label: `${ecoCfg.initialEnergy} 初始线` },
-                { val: ecoCfg.killThreshold, color: '#f43f5e', label: `${ecoCfg.killThreshold} 斩杀线` },
+                { val: ecoCfg.killThreshold, color: '#ff5c6c', label: `${ecoCfg.killThreshold} 斩杀线` },
               ]
             : [
-                { val: 3.0, color: '#10b981', label: '3.0 共赢线' },
-                { val: 1.0, color: '#f59e0b', label: '1.0 双输线' },
+                { val: 3.0, color: '#38e2b5', label: '3.0 共赢线' },
+                { val: 1.0, color: '#f5b942', label: '1.0 双输线' },
               ];
         for (const bm of benchmarks) {
           const by = yFor(bm.val);
@@ -774,7 +774,7 @@
               const spotColor =
                 activeEntry && !activeEntry.isBye
                   ? MATCH_OUTCOMES[activeEntry.outcomeType].color
-                  : '#38bdf8';
+                  : '#38e2b5';
               if (arr[sStart] !== null && arr[sStart] !== undefined) {
                 ctx.beginPath();
                 ctx.arc(xFor(sStart), yFor(arr[sStart]), 4, 0, Math.PI * 2);
@@ -804,7 +804,7 @@
               const tw = ctx.measureText(calloutText).width + 16;
               const bx = Math.max(plot.x, Math.min(plot.x + plot.w - tw, midX - tw / 2));
               const by = 2;
-              ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+              ctx.fillStyle = 'rgba(14, 17, 22, 0.96)';
               ctx.strokeStyle = hexToRgba(spotColor, 0.85);
               ctx.lineWidth = 1.2;
               this._roundRect(ctx, bx, by, tw, 19, 6);
