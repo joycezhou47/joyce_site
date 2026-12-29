@@ -463,7 +463,19 @@ def test_dual_layer_rate_limits_per_ip_and_global_daily(
         headers={"x-forwarded-for": "203.0.113.1"},
     )
     assert r_ip_429.status_code == 429
-    assert "每小时上限" in r_ip_429.json()["detail"]
+    assert r_ip_429.json()["detail"] == "作者用的是免费的API_TOKEN，所以你被限流了！（每小时上限2次）"
+
+    # Same IP1 with lang="en" returns English rate-limit message
+    r_ip_429_en = client.post(
+        "/commentary",
+        json={"digest": _sample_digest(), "lang": "en"},
+        headers={"x-forwarded-for": "203.0.113.1"},
+    )
+    assert r_ip_429_en.status_code == 429
+    assert (
+        r_ip_429_en.json()["detail"]
+        == "The author is using a free API token, so you got rate-limited! (Limit: 2/hour)"
+    )
 
     # IP2 takes the 3rd global daily slot -> succeeds (global usage = 3/3)
     r_ip2 = client.post(

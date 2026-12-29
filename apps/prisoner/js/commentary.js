@@ -746,6 +746,7 @@
           digest,
           matchId: matchId || null,
           inviteCode: inviteCode || null,
+          lang: _getLang(),
         }),
       });
     } catch (_) {
@@ -756,9 +757,19 @@
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.detail || _t('aiHttpError', { status: resp.status }));
+      const rawDetail = String(data.detail || '');
+      const err = new Error(rawDetail || _t('aiHttpError', { status: resp.status }));
       err.status = resp.status;
       err.data = data;
+      if (
+        resp.status === 429 &&
+        (rawDetail.includes('每小时上限') || /\/hour\)/i.test(rawDetail) || rawDetail.includes('API_TOKEN'))
+      ) {
+        const m = rawDetail.match(/(\d+)\s*(?:次|\/hour)/i);
+        err.errorCode = 'ip_rate_limit';
+        err.rateLimit = m ? Number(m[1]) : 10;
+        err.message = _t('aiRateLimitIp', { limit: err.rateLimit });
+      }
       throw err;
     }
     return data;

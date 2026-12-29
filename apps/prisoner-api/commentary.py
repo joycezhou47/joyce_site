@@ -178,14 +178,22 @@ def _prune_ip_window(ip: str, now: float) -> deque[float]:
     return window
 
 
-def _assert_ip_quota_available(ip: str, limit_per_hour: int) -> None:
+def _is_en_lang(lang: str | None) -> bool:
+    return (lang or "").strip().lower().startswith("en")
+
+
+def _assert_ip_quota_available(
+    ip: str, limit_per_hour: int, lang: str | None = None
+) -> None:
     now = time.time()
     window = _prune_ip_window(ip, now)
     if len(window) >= limit_per_hour:
-        raise HTTPException(
-            status_code=429,
-            detail=f"AI 战报解说生成过于频繁（每小时上限 {limit_per_hour} 次），请稍后再试。",
+        detail = (
+            f"The author is using a free API token, so you got rate-limited! (Limit: {limit_per_hour}/hour)"
+            if _is_en_lang(lang)
+            else f"作者用的是免费的API_TOKEN，所以你被限流了！（每小时上限{limit_per_hour}次）"
         )
+        raise HTTPException(status_code=429, detail=detail)
 
 
 def _record_ip_hit(ip: str) -> None:
@@ -194,7 +202,7 @@ def _record_ip_hit(ip: str) -> None:
     window.append(now)
 
 
-def _reserve_global_daily_quota(daily_limit: int) -> None:
+def _reserve_global_daily_quota(daily_limit: int, lang: str | None = None) -> None:
     """
     Atomically check and increment today's UTC global commentary usage in SQLite.
     Raises HTTP 429 without incrementing when daily_limit is reached.
@@ -213,13 +221,15 @@ def _reserve_global_daily_quota(daily_limit: int) -> None:
         cur = int(row[0]) if row is not None else 0
         if cur >= daily_limit:
             conn.execute("ROLLBACK")
-            raise HTTPException(
-                status_code=429,
-                detail=(
+            detail = (
+                f"Daily site-wide AI commentary quota reached ({daily_limit}/day). Saved reports remain viewable and the quota resets tomorrow."
+                if _is_en_lang(lang)
+                else (
                     f"今日全站 AI 战报解说额度已用完（每日上限 {daily_limit} 次），"
                     "已保存的历史战报仍可正常查看，明日自动重置。"
-                ),
+                )
             )
+            raise HTTPException(status_code=429, detail=detail)
         conn.execute(
             """
             INSERT INTO commentary_daily_usage (day_utc, count)
@@ -457,6 +467,7 @@ class CommentaryRequest(BaseModel):
     matchId: str | None = None
     forceRegenerate: bool = False  # Ignored: cached match commentary is immutable
     inviteCode: str | None = None
+    lang: str | None = None
 
 
 @router.post("/commentary")
@@ -489,8 +500,8 @@ async def create_commentary(body: CommentaryRequest, request: Request):
     # 3. Dual-layer rate limit: check Layer 1 (per-IP hourly), reserve Layer 2 (global UTC daily),
     # then record Layer 1 hit so neither layer leaks quota when the other rejects.
     ip = _client_ip(request)
-    _assert_ip_quota_available(ip, get_commentary_rate_limit())
-    _reserve_global_daily_quota(get_commentary_global_daily_limit())
+    _assert_ip_quota_available(ip, get_commentary_rate_limit(), lang=body.lang)
+    _reserve_global_daily_quota(get_commentary_global_daily_limit(), lang=body.lang)
     _record_ip_hit(ip)
 
     # 4. Generate fresh bilingual commentary via Gemini

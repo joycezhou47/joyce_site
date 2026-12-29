@@ -131,6 +131,7 @@
     commentaryStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
     commentaryMeta: { model: '', cached: false, persisted: false },
     commentaryError: '',
+    commentaryErrorInfo: null,
     autoCommentaryEnabled: Commentary ? Commentary.getAutoCommentaryEnabled() : true,
     commentaryAutoAttempted: false,
     commentaryRunToken: 0,
@@ -528,7 +529,7 @@
           <div class="pool-row-controls">
             <div class="stepper">
               <button type="button" class="stepper-btn" data-delta="-1" data-strat="${s.id}" aria-label="${escapeHtml(t('poolDecreaseAria'))}">−</button>
-              <input type="number" class="stepper-input" min="0" max="40" value="${count}" data-num-strat="${s.id}" />
+              <input type="number" class="stepper-input" min="1" max="40" value="${count}" data-num-strat="${s.id}" />
               <button type="button" class="stepper-btn" data-delta="1" data-strat="${s.id}" aria-label="${escapeHtml(t('poolIncreaseAria'))}">+</button>
             </div>
             <button type="button" class="pool-remove-btn" data-pool-remove="${s.id}" title="${escapeHtml(t('poolRemoveTitle'))}" aria-label="${escapeHtml(t('poolRemoveTitle'))}">✕</button>
@@ -546,10 +547,35 @@
     });
 
     container.querySelectorAll('[data-num-strat]').forEach((inp) => {
+      inp.addEventListener('focus', () => {
+        inp.select();
+      });
       inp.addEventListener('input', () => {
         const sid = inp.dataset.numStrat;
-        const val = parseInt(inp.value, 10);
-        updateStrategyCount(sid, Number.isNaN(val) ? 0 : val);
+        const raw = inp.value.trim();
+        if (raw === '') return;
+        const val = parseInt(raw, 10);
+        if (Number.isNaN(val) || val <= 0) return;
+        updateStrategyCount(sid, val, { syncInputValue: val > 40 });
+      });
+      inp.addEventListener('blur', () => {
+        const sid = inp.dataset.numStrat;
+        const raw = inp.value.trim();
+        const val = parseInt(raw, 10);
+        if (raw === '' || Number.isNaN(val) || val < 1) {
+          const fallback = Math.max(1, state.config.counts[sid] || 1);
+          inp.value = fallback;
+          updateStrategyCount(sid, fallback, { syncInputValue: true });
+          return;
+        }
+        const clamped = Math.max(1, Math.min(40, Math.floor(val)));
+        inp.value = clamped;
+        updateStrategyCount(sid, clamped, { syncInputValue: true });
+      });
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          inp.blur();
+        }
       });
     });
 
@@ -568,7 +594,7 @@
     }
   }
 
-  function updateStrategyCount(strategyId, rawValue) {
+  function updateStrategyCount(strategyId, rawValue, { syncInputValue = true } = {}) {
     const val = Math.max(0, Math.min(40, Math.floor(rawValue)));
     if (val === 0) {
       removeFromPool(strategyId);
@@ -580,10 +606,12 @@
     }
     clearActivePresetHighlight();
 
-    const row = document.querySelector(`[data-pool-row="${strategyId}"]`);
-    if (row) {
-      const numEl = row.querySelector(`[data-num-strat="${strategyId}"]`);
-      if (numEl && Number(numEl.value) !== val) numEl.value = val;
+    if (syncInputValue) {
+      const row = document.querySelector(`[data-pool-row="${strategyId}"]`);
+      if (row) {
+        const numEl = row.querySelector(`[data-num-strat="${strategyId}"]`);
+        if (numEl && Number(numEl.value) !== val) numEl.value = val;
+      }
     }
 
     updateConfigMetrics();
@@ -3437,12 +3465,14 @@
       state.commentaryStatus = 'ready';
       state.commentaryMeta = { model: 'cached', cached: true, persisted: true };
       state.commentaryError = '';
+      state.commentaryErrorInfo = null;
       state.commentaryAutoAttempted = true;
     } else {
       state.currentAiCommentary = null;
       state.commentaryStatus = 'idle';
       state.commentaryMeta = { model: '', cached: false, persisted: false };
       state.commentaryError = '';
+      state.commentaryErrorInfo = null;
       state.commentaryAutoAttempted = false;
     }
   }
@@ -3505,13 +3535,17 @@
     const container = $('ai-commentary-card');
     if (!container || !Commentary) return;
     clearCommentarySpotlights();
+    const errorText =
+      state.commentaryErrorInfo && state.commentaryErrorInfo.code === 'ip_rate_limit'
+        ? t('aiRateLimitIp', { limit: state.commentaryErrorInfo.limit || 10 })
+        : state.commentaryError || '';
     Commentary.renderCard(container, {
       status: state.commentaryStatus,
       commentary: state.currentAiCommentary,
       model: state.commentaryMeta.model || '',
       cached: Boolean(state.commentaryMeta.cached),
       persisted: Boolean(state.commentaryMeta.persisted),
-      error: state.commentaryError || '',
+      error: errorText,
       autoEnabled: state.autoCommentaryEnabled,
       sim: state.sim,
       onGenerate: () => handleGenerateCommentary(),
@@ -3539,6 +3573,7 @@
 
     state.commentaryStatus = 'loading';
     state.commentaryError = '';
+    state.commentaryErrorInfo = null;
     renderCommentaryCard();
 
     try {
@@ -3568,6 +3603,7 @@
         persisted,
       };
       state.commentaryError = '';
+      state.commentaryErrorInfo = null;
       renderCommentaryCard();
 
       // Edge case: user saved the match while commentary generation was still in-flight
@@ -3586,6 +3622,9 @@
       if (state.commentaryRunToken !== myToken) return;
       state.commentaryStatus = 'error';
       state.commentaryError = err.message || t('aiErrorFallback');
+      state.commentaryErrorInfo = err.errorCode
+        ? { code: err.errorCode, limit: err.rateLimit }
+        : null;
       renderCommentaryCard();
     }
   }
