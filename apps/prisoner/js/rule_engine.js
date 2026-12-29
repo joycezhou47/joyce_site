@@ -191,25 +191,27 @@
   }
 
   /**
-   * Format a blueprint's action into concise Chinese for UI display.
+   * Format a blueprint's action into concise localized text for UI display.
    */
   function formatActionLabel(action) {
-    if (!action || typeof action !== 'object') return '合作 (C)';
+    const I18n = global.PDSim && global.PDSim.I18n;
+    const t = I18n ? I18n.t : (k) => k;
+    if (!action || typeof action !== 'object') return I18n ? t('actC') : '合作 (C)';
     switch (action.type) {
       case 'C':
-        return '合作 (C)';
+        return I18n ? t('actC') : '合作 (C)';
       case 'D':
-        return '背叛 (D)';
+        return I18n ? t('actD') : '背叛 (D)';
       case 'COPY_OPP_LAST':
-        return '模仿对手上一手';
+        return I18n ? t('actCopy') : '模仿对手上一手';
       case 'OPPOSITE_OPP_LAST':
-        return '与对手上一手相反';
+        return I18n ? t('actOpposite') : '与对手上一手相反';
       case 'RANDOM': {
         const pct = Math.round(Math.max(0, Math.min(1, Number(action.coopProb ?? 0.5))) * 100);
-        return `${pct}% 合作 / ${100 - pct}% 背叛`;
+        return I18n ? t('actRandom', { c: pct, d: 100 - pct }) : `${pct}% 合作 / ${100 - pct}% 背叛`;
       }
       default:
-        return '合作 (C)';
+        return I18n ? t('actC') : '合作 (C)';
     }
   }
 

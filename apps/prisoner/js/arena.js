@@ -669,9 +669,11 @@
       }
 
       // Extinction center badge on final extinction frame
+      const I18n = global.PDSim && global.PDSim.I18n;
+      const tr = I18n ? I18n.t : (k) => k;
       if (isEco && frame.totalAlive === 0) {
         ctx.save();
-        const badgeW = 220;
+        const badgeW = 240;
         const badgeH = 54;
         const bx = center.x - badgeW / 2;
         const by = center.y - badgeH / 2;
@@ -686,10 +688,14 @@
         ctx.font = '800 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('☠ 全员灭绝', center.x, center.y - 8);
+        ctx.fillText(I18n ? tr('canvasExtinctTitle') : '☠ 全员灭绝', center.x, center.y - 8);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-        ctx.fillText(`第 ${frame.macroRound} 代 · 文明能量耗尽`, center.x, center.y + 12);
+        ctx.fillText(
+          I18n ? tr('canvasExtinctSub', { round: frame.macroRound }) : `第 ${frame.macroRound} 代 · 文明能量耗尽`,
+          center.x,
+          center.y + 12
+        );
         ctx.restore();
       }
 
@@ -699,12 +705,20 @@
         if (pos) {
           const p = pos.prisoner;
           const score = p.scoreSeries[stepIdx] ?? p.score;
-          let label = `${p.label}（${p.strategyName}）· ${score} 分`;
+          const pLabel = I18n ? I18n.getPrisonerLabel(p) : p.label;
+          const pStrat = I18n ? I18n.getStrategyNameById(p.strategyId, p.strategyName) : p.strategyName;
+          let label = I18n
+            ? tr('canvasHoverScore', { label: pLabel, strat: pStrat, score })
+            : `${p.label}（${p.strategyName}）· ${score} 分`;
           if (isEco) {
             const curE = p.energySeries[stepIdx] ?? 0;
             label =
               p.diedStep === stepIdx
-                ? `${p.label}（${p.strategyName}）· 能量耗尽被斩杀`
+                ? I18n
+                  ? tr('canvasHoverDied', { label: pLabel, strat: pStrat })
+                  : `${p.label}（${p.strategyName}）· 能量耗尽被斩杀`
+                : I18n
+                ? tr('canvasHoverEnergy', { label: pLabel, strat: pStrat, energy: curE.toFixed(1), max: reproThreshold, score })
                 : `${p.label}（${p.strategyName}）· 能量 ${curE.toFixed(1)}/${reproThreshold} · ${score} 分`;
           }
           ctx.save();

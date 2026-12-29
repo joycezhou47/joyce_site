@@ -312,20 +312,24 @@
 
     _updateTooltip(mx, my, step) {
       if (!this.tooltipEl || !this.sim) return;
+      const I18n = global.PDSim && global.PDSim.I18n;
+      const t = I18n ? I18n.t : (k) => k;
       const subRounds = this.sim.config.subRounds;
       const macro = step === 0 ? 0 : Math.ceil(step / subRounds);
       const sub = step === 0 ? 0 : ((step - 1) % subRounds) + 1;
 
       const header =
         step === 0
-          ? '初始状态 (第 0 步)'
-          : `${this.sim.isEco ? '第 ' + macro + ' 代' : '大回合 ' + macro} · 小回合 ${sub} (第 ${step} 步)`;
+          ? t('chartInitHeader')
+          : this.sim.isEco
+          ? t('chartStepHeaderEco', { macro, sub, step })
+          : t('chartStepHeaderTourney', { macro, sub, step });
 
       const formatVal = (val) => {
         if (val === null || val === undefined) return '—';
-        if (this.metric === 'energy') return val.toFixed(1) + ' 能量';
-        if (this.metric === 'average') return val.toFixed(2) + ' 分/局';
-        return val.toFixed(this.viewMode === 'strategy' ? 1 : 0) + ' 分';
+        if (this.metric === 'energy') return t('chartUnitEnergy', { val: val.toFixed(1) });
+        if (this.metric === 'average') return t('chartUnitAvg', { val: val.toFixed(2) });
+        return t('chartUnitPts', { val: val.toFixed(this.viewMode === 'strategy' ? 1 : 0) });
       };
 
       let rowsHtml = '';
@@ -346,8 +350,8 @@
             (item) => `
             <div class="chart-tt-row">
               <span class="chart-tt-dot" style="background:${item.strat.color}"></span>
-              <span class="chart-tt-name">${item.strat.name}${item.alive !== null ? ` (${item.alive}人)` : ''}</span>
-              <span class="chart-tt-val">${item.val === null || item.val === undefined ? '已灭绝' : formatVal(item.val)}</span>
+              <span class="chart-tt-name">${I18n ? I18n.getStrategyName(item.strat) : item.strat.name}${item.alive !== null ? t('chartAliveInline', { n: item.alive }) : ''}</span>
+              <span class="chart-tt-val">${item.val === null || item.val === undefined ? t('chartExtinct') : formatVal(item.val)}</span>
             </div>`
           )
           .join('');
@@ -361,33 +365,52 @@
           const selVal = this._getPrisonerArray(selP)[step];
           let statusLabel = formatVal(selVal);
           if (selVal === null || selVal === undefined) {
-            if (this.sim.isEco && step < selP.bornStep) statusLabel = `未出生（第${selP.bornMacroRound}代分裂）`;
-            else if (this.sim.isEco && selP.diedStep !== null && step > selP.diedStep) statusLabel = `已于第${selP.diedMacroRound}代斩杀`;
+            if (this.sim.isEco && step < selP.bornStep) statusLabel = t('chartUnborn', { round: selP.bornMacroRound });
+            else if (this.sim.isEco && selP.diedStep !== null && step > selP.diedStep) statusLabel = t('chartEliminatedAt', { round: selP.diedMacroRound });
           }
           rowsHtml += `
             <div class="chart-tt-row is-highlighted">
               <span class="chart-tt-dot" style="background:${selP.color}"></span>
-              <span class="chart-tt-name">${selP.label}</span>
+              <span class="chart-tt-name">${I18n ? I18n.getPrisonerLabel(selP) : selP.label}</span>
               <span class="chart-tt-val">${statusLabel}</span>
             </div>`;
 
           if (macro >= 1) {
             const entry = selP.matchHistory.find((m) => m.macroRound === macro);
             if (entry) {
+              const prefix = this.sim.isEco
+                ? t('roundPrefixEco', { round: macro })
+                : t('roundPrefixTourney', { round: macro });
               if (entry.isBye) {
-                rowsHtml += `<div class="chart-tt-note">${this.sim.isEco ? '第' + macro + '代' : '大回合 ' + macro}：${entry.isIsolated ? '孤立无援（代谢扣能）' : '本轮轮空'}</div>`;
+                rowsHtml += `<div class="chart-tt-note">${entry.isIsolated ? t('chartNoteIsolated', { prefix }) : t('chartNoteBye', { prefix })}</div>`;
               } else {
                 const opp = this.sim.prisonerById.get(entry.opponentId);
                 const meta = MATCH_OUTCOMES[entry.outcomeType];
                 const oppVal = this._getPrisonerArray(opp)[step];
+                const oppLabel = I18n ? I18n.getPrisonerLabel(opp) : opp.label;
+                const outcomeLabel = I18n ? I18n.getOutcomeLabel(entry.outcomeType, entry.isExtremeOutcome) : entry.outcomeLabel;
+                const noteText =
+                  typeof entry.energyDelta === 'number'
+                    ? t('chartNoteMatchEco', {
+                        outcome: outcomeLabel,
+                        s1: entry.myScore,
+                        s2: entry.oppScore,
+                        delta: `${entry.energyDelta >= 0 ? '+' : ''}${entry.energyDelta.toFixed(1)}`,
+                      })
+                    : t('chartNoteMatchTourney', {
+                        outcome: outcomeLabel,
+                        s1: entry.myScore,
+                        s2: entry.oppScore,
+                        avg: entry.myAvg.toFixed(1),
+                      });
                 rowsHtml += `
                   <div class="chart-tt-row">
                     <span class="chart-tt-dot" style="background:${opp.color}"></span>
-                    <span class="chart-tt-name">对手 ${opp.label}</span>
+                    <span class="chart-tt-name">${t('chartOpponentLabel', { label: oppLabel })}</span>
                     <span class="chart-tt-val">${formatVal(oppVal)}</span>
                   </div>
                   <div class="chart-tt-note" style="color:${meta.color};">
-                    ● ${entry.outcomeLabel}（${entry.myScore} : ${entry.oppScore}${typeof entry.energyDelta === 'number' ? ` · 能量${entry.energyDelta >= 0 ? '+' : ''}${entry.energyDelta.toFixed(1)}` : ` · 均分 ${entry.myAvg.toFixed(1)}`}）· 点击定位
+                    ${noteText}
                   </div>`;
               }
             }
@@ -472,18 +495,20 @@
       }
 
       // Benchmark reference lines in average / energy mode
+      const I18n = global.PDSim && global.PDSim.I18n;
+      const t = I18n ? I18n.t : (k) => k;
       if (this.metric === 'average' || this.metric === 'energy') {
         const ecoCfg = this.sim.config.eco || { initialEnergy: 50, reproThreshold: 100, killThreshold: 0 };
         const benchmarks =
           this.metric === 'energy'
             ? [
-                { val: ecoCfg.reproThreshold, color: '#38e2b5', label: `${ecoCfg.reproThreshold} 分裂繁衍线` },
-                { val: ecoCfg.initialEnergy, color: '#64748b', label: `${ecoCfg.initialEnergy} 初始线` },
-                { val: ecoCfg.killThreshold, color: '#ff5c6c', label: `${ecoCfg.killThreshold} 斩杀线` },
+                { val: ecoCfg.reproThreshold, color: '#38e2b5', label: t('bmRepro', { val: ecoCfg.reproThreshold }) },
+                { val: ecoCfg.initialEnergy, color: '#64748b', label: t('bmInit', { val: ecoCfg.initialEnergy }) },
+                { val: ecoCfg.killThreshold, color: '#ff5c6c', label: t('bmKill', { val: ecoCfg.killThreshold }) },
               ]
             : [
-                { val: 3.0, color: '#38e2b5', label: '3.0 共赢线' },
-                { val: 1.0, color: '#f5b942', label: '1.0 双输线' },
+                { val: 3.0, color: '#38e2b5', label: t('bmWinWin') },
+                { val: 1.0, color: '#f5b942', label: t('bmLoseLose') },
               ];
         for (const bm of benchmarks) {
           const by = yFor(bm.val);
@@ -525,13 +550,13 @@
       ctx.textBaseline = 'top';
       const maxXLabels = Math.min(10, macroRounds);
       const labelStepM = Math.max(1, Math.ceil(macroRounds / maxXLabels));
-      const unitChar = this.sim.isEco ? '代' : '轮';
-      ctx.fillText('起点', xFor(0), plot.y + plot.h + 7);
+      const axisKey = this.sim.isEco ? 'chartAxisGen' : 'chartAxisRound';
+      ctx.fillText(t('chartAxisStart'), xFor(0), plot.y + plot.h + 7);
       for (let m = labelStepM; m <= macroRounds; m += labelStepM) {
-        ctx.fillText('第' + m + unitChar, xFor(m * subRounds), plot.y + plot.h + 7);
+        ctx.fillText(t(axisKey, { n: m }), xFor(m * subRounds), plot.y + plot.h + 7);
       }
       if (macroRounds % labelStepM !== 0 && macroRounds > 1) {
-        ctx.fillText('第' + macroRounds + unitChar, xFor(totalSteps), plot.y + plot.h + 7);
+        ctx.fillText(t(axisKey, { n: macroRounds }), xFor(totalSteps), plot.y + plot.h + 7);
       }
       ctx.restore();
 
@@ -785,18 +810,24 @@
                 ctx.stroke();
               }
 
-              const roundPrefix = this.sim.isEco ? `第${this.highlightMacroRound}代` : `大回合 ${this.highlightMacroRound}`;
+              const roundPrefix = this.sim.isEco
+                ? t('roundBadgeEco', { round: this.highlightMacroRound })
+                : t('roundPrefixTourney', { round: this.highlightMacroRound });
               let calloutText = roundPrefix;
               if (activeEntry) {
                 if (activeEntry.isBye) {
-                  calloutText = `${roundPrefix} · ${activeEntry.isIsolated ? '孤立扣能' : '轮空'}`;
+                  calloutText = activeEntry.isIsolated
+                    ? t('chartCalloutIsolated', { prefix: roundPrefix })
+                    : t('chartCalloutBye', { prefix: roundPrefix });
                 } else {
                   const opp = this.sim.prisonerById.get(activeEntry.opponentId);
+                  const oppLabel = I18n ? I18n.getPrisonerLabel(opp) : opp.label;
+                  const outLbl = I18n ? I18n.getOutcomeLabel(activeEntry.outcomeType, activeEntry.isExtremeOutcome) : activeEntry.outcomeLabel;
                   const tail =
                     this.sim.isEco && typeof activeEntry.energyDelta === 'number'
-                      ? ` (${activeEntry.energyDelta >= 0 ? '+' : ''}${activeEntry.energyDelta.toFixed(1)}能)`
-                      : ` (+${activeEntry.myScore}分)`;
-                  calloutText = `${roundPrefix} vs ${opp.label} · ${activeEntry.outcomeLabel}${tail}`;
+                      ? t('chartCalloutEnergyTail', { delta: `${activeEntry.energyDelta >= 0 ? '+' : ''}${activeEntry.energyDelta.toFixed(1)}` })
+                      : t('chartCalloutScoreTail', { pts: activeEntry.myScore });
+                  calloutText = `${roundPrefix} vs ${oppLabel} · ${outLbl}${tail}`;
                 }
               }
 
@@ -1019,6 +1050,8 @@
 
     _updateTooltip(mx, my, step) {
       if (!this.tooltipEl || !this.sim || !this.sim.isEco) return;
+      const I18n = global.PDSim && global.PDSim.I18n;
+      const t = I18n ? I18n.t : (k) => k;
       const subRounds = this.sim.config.subRounds;
       const macro = step === 0 ? 0 : Math.ceil(step / subRounds);
       const totalAlive = this.sim.totalPopulationSeries[step] ?? 0;
@@ -1026,8 +1059,8 @@
 
       const header =
         step === 0
-          ? `初始生态 · 共 ${totalAlive} 人`
-          : `第 ${macro} 代 · 存活 ${totalAlive} / ${maxPop} 人`;
+          ? t('popTooltipInit', { alive: totalAlive })
+          : t('popTooltipGen', { macro, alive: totalAlive, cap: maxPop });
 
       const items = this.sim.activeStrategyIds
         .map((sid) => {
@@ -1043,9 +1076,11 @@
           (item) => `
           <div class="chart-tt-row" style="opacity:${item.count === 0 ? 0.55 : 1};">
             <span class="chart-tt-dot" style="background:${item.strat.color}"></span>
-            <span class="chart-tt-name">${item.strat.name}</span>
+            <span class="chart-tt-name">${I18n ? I18n.getStrategyName(item.strat) : item.strat.name}</span>
             <span class="chart-tt-val">${
-              item.count === 0 ? '0 (已灭绝)' : `${item.count} 人 (${item.share.toFixed(0)}%)`
+              item.count === 0
+                ? t('popTooltipExtinct')
+                : t('popTooltipCount', { count: item.count, pct: item.share.toFixed(0) })
             }</span>
           </div>`
         )
@@ -1101,6 +1136,8 @@
       }
 
       // Carrying capacity dashed line (MaxPop)
+      const I18n = global.PDSim && global.PDSim.I18n;
+      const t = I18n ? I18n.t : (k) => k;
       if (maxPop <= yMax) {
         const cy = yFor(maxPop);
         ctx.save();
@@ -1116,7 +1153,7 @@
         ctx.fillStyle = 'rgba(56, 189, 248, 0.88)';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(`环境承载上限 ${maxPop} 人`, plot.x + plot.w - 4, cy - 3);
+        ctx.fillText(t('popCapLine', { cap: maxPop }), plot.x + plot.w - 4, cy - 3);
         ctx.restore();
       }
 
@@ -1125,12 +1162,12 @@
       ctx.textBaseline = 'top';
       const maxXLabels = Math.min(10, macroRounds);
       const labelStepM = Math.max(1, Math.ceil(macroRounds / maxXLabels));
-      ctx.fillText('起点', xFor(0), plot.y + plot.h + 7);
+      ctx.fillText(t('chartAxisStart'), xFor(0), plot.y + plot.h + 7);
       for (let m = labelStepM; m <= macroRounds; m += labelStepM) {
-        ctx.fillText('第' + m + '代', xFor(m * subRounds), plot.y + plot.h + 7);
+        ctx.fillText(t('chartAxisGen', { n: m }), xFor(m * subRounds), plot.y + plot.h + 7);
       }
       if (macroRounds % labelStepM !== 0 && macroRounds > 1) {
-        ctx.fillText('第' + macroRounds + '代', xFor(totalSteps), plot.y + plot.h + 7);
+        ctx.fillText(t('chartAxisGen', { n: macroRounds }), xFor(totalSteps), plot.y + plot.h + 7);
       }
       ctx.restore();
 

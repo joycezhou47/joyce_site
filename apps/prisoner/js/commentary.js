@@ -539,12 +539,73 @@
     };
   }
 
+  function _t(key, params) {
+    const I18n = global.PDSim && global.PDSim.I18n;
+    return I18n ? I18n.t(key, params) : key;
+  }
+
+  function _getLang() {
+    const I18n = global.PDSim && global.PDSim.I18n;
+    return I18n ? I18n.getLang() : 'zh';
+  }
+
+  /**
+   * Parse commentary from API response, cached SQLite string, or {zh, en} object.
+   * Returns { zh: string, en: string } or null if empty.
+   */
+  function parseBilingualCommentary(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'object') {
+      const zh = String(raw.zh || '').trim();
+      const en = String(raw.en || '').trim();
+      if (!zh && !en) return null;
+      return { zh, en };
+    }
+    const text = String(raw).trim();
+    if (!text) return null;
+    if (text.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object' && ('zh' in parsed || 'en' in parsed)) {
+          const zh = String(parsed.zh || '').trim();
+          const en = String(parsed.en || '').trim();
+          if (!zh && !en) return null;
+          return { zh, en };
+        }
+      } catch (_) {
+        // Fall through to legacy plain text
+      }
+    }
+    return { zh: text, en: '' };
+  }
+
+  function serializeBilingualCommentary(value) {
+    const parsed = parseBilingualCommentary(value);
+    if (!parsed) return '';
+    if (parsed.zh && parsed.en) {
+      return JSON.stringify({ zh: parsed.zh, en: parsed.en });
+    }
+    return parsed.zh || parsed.en;
+  }
+
+  function resolveCommentaryForLang(value, lang) {
+    const parsed = parseBilingualCommentary(value);
+    if (!parsed) return { text: '', isLegacyFallback: false };
+    const targetLang = lang || _getLang();
+    if (targetLang === 'en') {
+      if (parsed.en) return { text: parsed.en, isLegacyFallback: false };
+      return { text: parsed.zh, isLegacyFallback: Boolean(parsed.zh) };
+    }
+    if (parsed.zh) return { text: parsed.zh, isLegacyFallback: false };
+    return { text: parsed.en, isLegacyFallback: false };
+  }
+
   /**
    * Compress a completed simulation object into a ~1-2KB structured narrative digest for Gemini.
    */
   function buildDigest(sim) {
     if (!sim || !sim.config) {
-      throw new Error('缺少有效的模拟结果，无法构建战报摘要。');
+      throw new Error(_t('errNoDigestSim'));
     }
 
     const isEco = Boolean(sim.isEco);
@@ -561,6 +622,7 @@
       const entry = {
         id: row.strategyId,
         name: strat ? strat.name : row.name,
+        englishName: strat && !isCustom ? strat.englishName || strat.name : strat ? strat.name : row.name,
         isCustom,
         tag: (strat && strat.tag) || '',
         summary: String((strat && strat.description) || '').slice(0, summaryCap),
@@ -687,14 +749,14 @@
         }),
       });
     } catch (_) {
-      const err = new Error('无法连接到后端服务，请确认 API 已启动或检查网络连接。');
+      const err = new Error(_t('errNetworkApi'));
       err.status = 0;
       throw err;
     }
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.detail || `AI 战报生成失败（HTTP ${resp.status}）`);
+      const err = new Error(data.detail || _t('aiHttpError', { status: resp.status }));
       err.status = resp.status;
       err.data = data;
       throw err;
@@ -713,18 +775,29 @@
   }
 
   function _normalizeSectionMeta(rawHeader) {
-    if (rawHeader === '开局' || rawHeader === '开局格局') {
-      return { label: '开局', cls: 'is-opening' };
+    const norm = String(rawHeader || '').trim().toLowerCase();
+    if (
+      rawHeader === '开局' ||
+      rawHeader === '开局格局' ||
+      norm === 'opening' ||
+      norm === 'setup'
+    ) {
+      return { label: _t('aiSecOpening'), cls: 'is-opening' };
     }
-    if (rawHeader === '关键转折') {
-      return { label: '关键转折', cls: 'is-turning' };
+    if (
+      rawHeader === '关键转折' ||
+      norm === 'turning points' ||
+      norm === 'key turning points' ||
+      norm === 'highlights'
+    ) {
+      return { label: _t('aiSecTurning'), cls: 'is-turning' };
     }
-    return { label: '最终复盘', cls: 'is-verdict' };
+    return { label: _t('aiSecVerdict'), cls: 'is-verdict' };
   }
 
   /**
-   * Parse structured 【开局】/【关键转折】/【最终复盘】 bullet commentary into sections.
-   * Returns null if text is legacy free-form prose without section headers/bullets.
+   * Parse structured ZH (【开局】/【关键转折】/【最终复盘】) or EN ([Opening]/[Turning Points]/[Final Verdict])
+   * bullet commentary into sections. Returns null for legacy free-form prose.
    */
   function _parseStructuredCommentary(text) {
     const lines = String(text || '')
@@ -732,7 +805,8 @@
       .map((l) => l.trim())
       .filter(Boolean);
 
-    const headerRe = /^【(开局|开局格局|关键转折|最终复盘|终局复盘)】\s*[：:]?\s*(.*)$/;
+    const headerRe =
+      /^(?:【(开局|开局格局|关键转折|最终复盘|终局复盘)】|\[(Opening|Setup|Turning Points|Key Turning Points|Highlights|Final Verdict|Verdict|Takeaways)\])\s*[：:]?\s*(.*)$/i;
     const bulletRe = /^(?:[-•·]\s*|\*\s+|\d+[.、]\s*)(.+)$/;
 
     const sections = [];
@@ -742,11 +816,13 @@
     for (const line of lines) {
       const hm = line.match(headerRe);
       if (hm) {
-        const meta = _normalizeSectionMeta(hm[1]);
+        const rawHdr = hm[1] || hm[2] || '';
+        const trailing = hm[3] || '';
+        const meta = _normalizeSectionMeta(rawHdr);
         current = { label: meta.label, cls: meta.cls, items: [] };
         sections.push(current);
-        if (hm[2] && hm[2].trim()) {
-          const inlineText = hm[2].trim();
+        if (trailing.trim()) {
+          const inlineText = trailing.trim();
           const ibm = inlineText.match(bulletRe);
           if (ibm) sawBullet = true;
           current.items.push(ibm ? ibm[1].trim() : inlineText);
@@ -758,7 +834,7 @@
       if (bm) {
         sawBullet = true;
         if (!current) {
-          current = { label: '战报亮点', cls: 'is-turning', items: [] };
+          current = { label: _t('aiSecHighlight'), cls: 'is-turning', items: [] };
           sections.push(current);
         }
         current.items.push(bm[1].trim());
@@ -771,7 +847,7 @@
     }
 
     const nonEmpty = sections.filter((s) => s.items.length > 0);
-    if (nonEmpty.length === 0 || (!sawBullet && nonEmpty.every((s) => s.items.length === 1 && s.items[0].length > 75))) {
+    if (nonEmpty.length === 0 || (!sawBullet && nonEmpty.every((s) => s.items.length === 1 && s.items[0].length > 95))) {
       return null;
     }
     return nonEmpty;
@@ -782,8 +858,11 @@
     const text = String(itemText || '');
     const clampR = (n) => Math.max(0, Math.min(maxR, Math.floor(n)));
 
-    // 1. Explicit range: 第 37-45 代 / 第37–45大回合 / 第37~45轮 / R37-R45
+    // 1. Explicit range: 第 37-45 代 / Gen 37-45 / Round 37-45 / R37-R45
     let m = text.match(/第\s*(\d+)\s*[-–—~至]\s*(\d+)\s*(?:代|大回合|轮)/);
+    if (!m) {
+      m = text.match(/\b(?:Gens?|Generations?|Rounds?)\s*(\d+)\s*(?:[-–—~]|to)\s*(?:Gens?|Rounds?|R)?\s*(\d+)\b/i);
+    }
     if (!m) {
       m = text.match(/\bR(\d+)\s*[-–—~]\s*R?(\d+)\b/i);
     }
@@ -797,8 +876,11 @@
       };
     }
 
-    // 2. Single round: 第 17 代 / 第 4 大回合 / 第 8 轮 / R17
+    // 2. Single round: 第 17 代 / Gen 17 / Round 17 / R17
     m = text.match(/第\s*(\d+)\s*(?:代|大回合|轮)/);
+    if (!m) {
+      m = text.match(/\b(?:Gen|Generation|Round)\s*(\d+)\b/i);
+    }
     if (!m) {
       m = text.match(/\bR(\d+)\b/i);
     }
@@ -816,14 +898,14 @@
       return {
         startRound: 0,
         endRound: Math.max(1, Math.round(maxR * 0.2)),
-        label: '开局阶段',
+        label: _t('aiPhaseOpening'),
       };
     }
     if (sectionCls === 'is-verdict') {
       return {
         startRound: Math.max(1, Math.round(maxR * 0.8)),
         endRound: maxR,
-        label: '终局阶段',
+        label: _t('aiPhaseVerdict'),
       };
     }
     return null;
@@ -964,7 +1046,7 @@
     const wrap = _el('div', 'ai-commentary-sections');
     const macroRounds = (sim && sim.config && sim.config.macroRounds) || 1;
     const roundPrefixRe =
-      /^((?:第\s*\d+(?:\s*[-–—~至]\s*\d+)?\s*(?:代|大回合|轮)|R\d+(?:\s*[-–—~]\s*R?\d+)?))\s*[：:]\s*(.+)$/;
+      /^((?:第\s*\d+(?:\s*[-–—~至]\s*\d+)?\s*(?:代|大回合|轮)|(?:Gens?|Generations?|Rounds?)\s*\d+(?:\s*(?:[-–—~]|to)\s*(?:Gens?|Rounds?|R)?\s*\d+)?|R\d+(?:\s*[-–—~]\s*R?\d+)?))\s*[：:]\s*(.+)$/i;
     const allInteractiveItems = [];
 
     for (const sec of sections) {
@@ -989,7 +1071,7 @@
         if (range && typeof onHighlightRange === 'function') {
           li.classList.add('is-interactive');
           li.tabIndex = 0;
-          li.title = `悬停在下方图表高亮「${range.label}」对应时段`;
+          li.title = _t('aiSpotlightTitle', { label: range.label });
           allInteractiveItems.push(li);
 
           const activate = () => {
@@ -1017,9 +1099,7 @@
     }
 
     if (allInteractiveItems.length > 0) {
-      wrap.appendChild(
-        _el('div', 'ai-commentary-hover-hint', '悬停或聚焦任意战报要点，即可在下方走势图高亮对应时段')
-      );
+      wrap.appendChild(_el('div', 'ai-commentary-hover-hint', _t('aiHoverHint')));
     }
 
     return wrap;
@@ -1033,7 +1113,7 @@
     container,
     {
       status = 'idle',
-      commentary = '',
+      commentary = null,
       model = '',
       cached = false,
       persisted = false,
@@ -1050,21 +1130,24 @@
     container.textContent = '';
     container.className = `ai-commentary-card is-${status}`;
 
+    const resolved = resolveCommentaryForLang(commentary, _getLang());
+    const displayText = resolved.text;
+
     // Header row
     const head = _el('div', 'ai-commentary-head');
     const titleBlock = _el('div');
     const titleWrap = _el('div', 'ai-commentary-title-wrap');
-    titleWrap.appendChild(_el('h3', 'ai-commentary-title', '✨ AI 战报速评'));
+    titleWrap.appendChild(_el('h3', 'ai-commentary-title', _t('aiTitle')));
 
     if (status === 'ready') {
       const badges = _el('span', 'ai-commentary-badges');
       if (cached) {
-        badges.appendChild(_el('span', 'ai-commentary-badge is-cached', '已缓存 · 0 消耗'));
+        badges.appendChild(_el('span', 'ai-commentary-badge is-cached', _t('aiBadgeCached')));
       } else if (model) {
         badges.appendChild(_el('span', 'ai-commentary-badge is-model', model));
       }
       if (persisted) {
-        badges.appendChild(_el('span', 'ai-commentary-badge is-persisted', '已随对局保存'));
+        badges.appendChild(_el('span', 'ai-commentary-badge is-persisted', _t('aiBadgePersisted')));
       }
       titleWrap.appendChild(badges);
     }
@@ -1073,22 +1156,18 @@
 
     if (status === 'idle') {
       titleBlock.appendChild(
-        _el(
-          'p',
-          'ai-commentary-sub',
-          autoEnabled
-            ? '进入复盘页将自动生成本场高光速评，点击或悬停要点可与下方图表联动。'
-            : '已关闭自动解说：点击右侧按钮按需生成本场高光速评（不点击零消耗）。'
-        )
+        _el('p', 'ai-commentary-sub', autoEnabled ? _t('aiSubAutoOn') : _t('aiSubAutoOff'))
       );
+    } else if (status === 'ready' && resolved.isLegacyFallback) {
+      titleBlock.appendChild(_el('p', 'ai-commentary-sub', _t('aiLegacyOnlyNote')));
     }
     head.appendChild(titleBlock);
 
     const actions = _el('div', 'ai-commentary-actions');
 
-    // Subtle "自动解说" preference toggle (persisted in localStorage)
+    // Subtle "Auto Commentary" preference toggle (persisted in localStorage)
     const toggleLabel = _el('label', 'ai-auto-toggle');
-    toggleLabel.title = '开启后进入复盘页自动生成 AI 战报速评；关闭则需手动点击生成';
+    toggleLabel.title = _t('aiToggleTitle');
     const toggleInput = document.createElement('input');
     toggleInput.type = 'checkbox';
     toggleInput.id = 'chk-auto-commentary';
@@ -1101,11 +1180,11 @@
     toggleTrack.appendChild(_el('span', 'ai-auto-toggle-thumb'));
     toggleLabel.appendChild(toggleInput);
     toggleLabel.appendChild(toggleTrack);
-    toggleLabel.appendChild(_el('span', 'ai-auto-toggle-label', '自动解说'));
+    toggleLabel.appendChild(_el('span', 'ai-auto-toggle-label', _t('aiToggleLabel')));
     actions.appendChild(toggleLabel);
 
     if (status === 'idle') {
-      const genBtn = _el('button', 'btn-ai-generate', '✨ 生成 AI 战报解说');
+      const genBtn = _el('button', 'btn-ai-generate', _t('aiBtnGenerate'));
       genBtn.type = 'button';
       genBtn.id = 'btn-generate-commentary';
       if (typeof onGenerate === 'function') {
@@ -1113,13 +1192,13 @@
       }
       actions.appendChild(genBtn);
     } else if (status === 'loading') {
-      const genBtn = _el('button', 'btn-ai-generate', '⏳ 正在生成...');
+      const genBtn = _el('button', 'btn-ai-generate', _t('aiBtnGenerating'));
       genBtn.type = 'button';
       genBtn.id = 'btn-generate-commentary';
       genBtn.disabled = true;
       actions.appendChild(genBtn);
-    } else if (status === 'error' && !commentary) {
-      const retryBtn = _el('button', 'btn-ai-generate', '↻ 重试');
+    } else if (status === 'error' && !displayText) {
+      const retryBtn = _el('button', 'btn-ai-generate', _t('aiBtnRetry'));
       retryBtn.type = 'button';
       retryBtn.id = 'btn-generate-commentary';
       if (typeof onGenerate === 'function') {
@@ -1135,21 +1214,17 @@
     if (status === 'loading') {
       const loadBox = _el('div', 'ai-commentary-loading');
       loadBox.appendChild(_el('span', 'ai-commentary-spinner'));
-      loadBox.appendChild(
-        _el('span', '', 'Gemini 正在提炼本场高光转折与博弈要点，请稍候...')
-      );
+      loadBox.appendChild(_el('span', '', _t('aiLoadingText')));
       container.appendChild(loadBox);
     } else if (status === 'error') {
       const errBox = _el('div', 'ai-commentary-error');
-      errBox.appendChild(
-        _el('span', 'ai-commentary-error-text', error || '生成 AI 战报解说失败，请稍后重试。')
-      );
+      errBox.appendChild(_el('span', 'ai-commentary-error-text', error || _t('aiErrorFallback')));
       container.appendChild(errBox);
     }
 
-    if (status === 'ready' && commentary) {
+    if (status === 'ready' && displayText) {
       container.appendChild(
-        _renderHighlightBody(commentary, {
+        _renderHighlightBody(displayText, {
           sim,
           onHighlightRange,
           onClearHighlight,
@@ -1162,6 +1237,9 @@
   global.PDSim.Commentary = {
     getAutoCommentaryEnabled,
     setAutoCommentaryEnabled,
+    parseBilingualCommentary,
+    serializeBilingualCommentary,
+    resolveCommentaryForLang,
     buildDigest,
     requestCommentary,
     extractRoundRange,

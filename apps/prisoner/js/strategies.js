@@ -215,12 +215,16 @@
       name: '永远合作',
       englishName: 'Always Cooperate',
       shortName: '合作者',
+      englishShortName: 'Cooperator',
       namePrefix: '合作',
+      englishPrefix: 'Coop',
       code: 'ALL-C',
       color: '#38e2b5',
       colorSoft: 'rgba(56, 226, 181, 0.14)',
       tag: '纯粹善意',
+      englishTag: 'Pure Trust',
       description: '无条件信任对手，无论发生什么，每一回合都选择合作。',
+      englishDescription: 'Unconditionally trusts every opponent and chooses Cooperate on every single play.',
       decide() {
         return MOVE.COOPERATE;
       },
@@ -230,12 +234,16 @@
       name: '永远背叛',
       englishName: 'Always Defect',
       shortName: '背叛者',
+      englishShortName: 'Defector',
       namePrefix: '背叛',
+      englishPrefix: 'Defect',
       code: 'ALL-D',
       color: '#ff5c6c',
       colorSoft: 'rgba(255, 92, 108, 0.14)',
       tag: '冷血掠夺',
+      englishTag: 'Relentless',
       description: '永远把自身短期利益放在首位，无论对方如何，始终选择背叛。',
+      englishDescription: 'Always puts short-term gain first and chooses Defect no matter what the opponent does.',
       decide() {
         return MOVE.DEFECT;
       },
@@ -245,12 +253,16 @@
       name: '以牙还牙',
       englishName: 'Tit-for-Tat',
       shortName: '以牙还牙',
+      englishShortName: 'Tit-for-Tat',
       namePrefix: '以牙还牙',
+      englishPrefix: 'TFT',
       code: 'TFT',
       color: '#58b4ff',
       colorSoft: 'rgba(88, 180, 255, 0.14)',
       tag: '镜像反制',
+      englishTag: 'Reciprocal',
       description: '首回合善意合作，之后完全模仿当前对手上一回合的行为。',
+      englishDescription: 'Starts by cooperating, then mirrors the current opponent\'s exact previous move.',
       decide(ctx) {
         if (ctx.opponentHistory.length === 0) {
           return MOVE.COOPERATE;
@@ -263,12 +275,16 @@
       name: '冷酷触发',
       englishName: 'Grim Trigger',
       shortName: '冷酷触发',
+      englishShortName: 'Grim Trigger',
       namePrefix: '冷酷',
+      englishPrefix: 'Grim',
       code: 'GRIM',
       color: '#f5b942',
       colorSoft: 'rgba(245, 185, 66, 0.14)',
       tag: '绝不原谅',
+      englishTag: 'Unforgiving',
       description: '初始选择合作，一旦当前对手出现过哪怕一次背叛，此后对其永远背叛。',
+      englishDescription: 'Starts by cooperating, but defects permanently for the rest of the match after a single betrayal.',
       decide(ctx) {
         if (ctx.opponentHistory.includes(MOVE.DEFECT)) {
           return MOVE.DEFECT;
@@ -281,12 +297,16 @@
       name: '随机应变',
       englishName: 'Random',
       shortName: '随机派',
+      englishShortName: 'Random',
       namePrefix: '随机',
+      englishPrefix: 'Rand',
       code: 'RAND',
       color: '#c084fc',
       colorSoft: 'rgba(192, 132, 252, 0.14)',
       tag: '混沌博弈',
+      englishTag: 'Chaotic',
       description: '每回合以 50% / 50% 的概率随机选择合作或背叛，不可预测。',
+      englishDescription: 'Flips a fair 50/50 coin every play to pick Cooperate or Defect unpredictably.',
       decide(ctx) {
         return ctx.rng() < 0.5 ? MOVE.COOPERATE : MOVE.DEFECT;
       },
@@ -304,8 +324,10 @@
     {
       id: 'eco_ecosystem',
       name: '五族生态演替',
+      englishName: '5-Clan Ecosystem',
       isEco: true,
       desc: '五种经典人格同场生存竞争，观察自然选择下的淘汰、反制与繁衍',
+      englishDesc: 'All 5 classic personas compete for survival—watch elimination, retaliation, and reproduction.',
       mode: 'eco_evolution',
       macroRounds: 65,
       subRounds: 10,
@@ -324,8 +346,10 @@
     {
       id: 'eco_tragedy',
       name: '公地悲剧',
+      englishName: 'Tragedy of Commons',
       isEco: true,
       desc: '仅纯善合作者 vs 背叛者：背叛者榨干合作者后陷入内耗，全员团灭',
+      englishDesc: 'Pure cooperators vs defectors: defectors drain cooperators, then starve in mutual betrayal.',
       mode: 'eco_evolution',
       macroRounds: 50,
       subRounds: 6,
@@ -344,8 +368,10 @@
     {
       id: 'eco_tft_counter',
       name: '以牙还牙反制',
+      englishName: 'TFT Counterstrike',
       isEco: true,
       desc: '引入以牙还牙后，合作红利与精准报复彻底饿死背叛者',
+      englishDesc: 'Tit-for-Tat combines cooperative growth with sharp retaliation to starve out defectors.',
       mode: 'eco_evolution',
       macroRounds: 60,
       subRounds: 10,
@@ -364,7 +390,9 @@
     {
       id: 'balanced',
       name: '均衡混战',
+      englishName: 'Balanced Mix',
       desc: '五种人格各 4 人，全员循环赛公平检验综合战力',
+      englishDesc: '4 prisoners of each classic persona in a full round-robin benchmark.',
       mode: 'round_robin',
       macroRounds: 15,
       subRounds: 10,
@@ -379,7 +407,9 @@
     {
       id: 'nice_world',
       name: '善意社会',
+      englishName: 'Kind Society',
       desc: '合作者与反制者占主导，混入少数背叛者',
+      englishDesc: 'Cooperators and reciprocators dominate, with a few defectors mixed in.',
       mode: 'random_matching',
       macroRounds: 18,
       subRounds: 8,
@@ -394,7 +424,9 @@
     {
       id: 'dark_forest',
       name: '黑暗森林',
+      englishName: 'Dark Forest',
       desc: '半数以上都是背叛者，善意策略能否突围？',
+      englishDesc: 'Over half the pool are defectors—can cooperative strategies break through?',
       mode: 'random_matching',
       macroRounds: 20,
       subRounds: 6,
@@ -409,7 +441,9 @@
     {
       id: 'titans',
       name: '三强争霸',
+      englishName: 'Clash of Titans',
       desc: '背叛、以牙还牙、冷酷触发正面硬刚',
+      englishDesc: 'Always Defect, Tit-for-Tat, and Grim Trigger face off head-to-head.',
       mode: 'round_robin',
       macroRounds: 15,
       subRounds: 12,
@@ -424,7 +458,9 @@
     {
       id: 'mega_pool',
       name: '百人角斗场',
+      englishName: 'Grand Arena (50)',
       desc: '50 人大池子随机匹配，检验大数定律',
+      englishDesc: '50-prisoner random matching pool testing large-sample game dynamics.',
       mode: 'random_matching',
       macroRounds: 25,
       subRounds: 6,

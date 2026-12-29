@@ -99,7 +99,9 @@ def _extract_json_object(text: str) -> dict[str, Any]:
             raise GeminiCompileError(f"Gemini 返回的 JSON 格式有误：{exc}") from exc
 
 
-async def compile_persona_with_gemini(name: str, prompt: str) -> tuple[dict[str, Any], list[str]]:
+async def compile_persona_with_gemini(
+    name: str, prompt: str, lang: str | None = None
+) -> tuple[dict[str, Any], list[str]]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise GeminiCompileError(
@@ -110,10 +112,15 @@ async def compile_persona_with_gemini(name: str, prompt: str) -> tuple[dict[str,
     model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+    lang_hint = (
+        "Please write the JSON fields `tag` (<=12 chars), `summary`, each rule's `label`, and any `warnings` in concise English."
+        if (lang or "").strip().lower() == "en"
+        else "请用精炼中文填写 `tag`、`summary`、每条规则的 `label` 与 `warnings`。"
+    )
     user_content = (
         f"人格名称：{name}\n"
         f"用户的自然语言策略描述：\n{prompt}\n\n"
-        "请将其编译为严格符合 Schema 的 JSON 策略蓝图。"
+        f"请将其编译为严格符合 Schema 的 JSON 策略蓝图。{lang_hint}"
     )
 
     payload = {

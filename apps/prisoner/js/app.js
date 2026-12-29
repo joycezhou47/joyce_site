@@ -22,7 +22,15 @@
     Avatars,
     MatchStore,
     Commentary,
+    I18n,
   } = global.PDSim;
+
+  const t = (key, params) => (I18n ? I18n.t(key, params) : key);
+  const stratName = (strat) => (I18n ? I18n.getStrategyName(strat) : strat ? strat.name : '');
+  const stratShort = (strat) => (I18n ? I18n.getStrategyShortName(strat) : strat ? strat.shortName : '');
+  const stratTag = (strat) => (I18n ? I18n.getStrategyTag(strat) : strat ? strat.tag : '');
+  const stratDesc = (strat) => (I18n ? I18n.getStrategyDesc(strat) : strat ? strat.description : '');
+  const pLabel = (p) => (I18n ? I18n.getPrisonerLabel(p) : p ? p.label : '');
 
   function avatarHtml(strategy, opts) {
     if (!Avatars || typeof Avatars.renderAvatarHtml !== 'function') return '';
@@ -32,20 +40,39 @@
   const API_BASE = (global.PRISONER_API_BASE || './api').replace(/\/+$/, '');
 
   const PROMPT_EXAMPLES = {
-    grudge: {
-      name: '跨轮记仇老六',
-      prompt:
-        '首回合善意合作。但我非常记仇：只要某个具体对手在之前任何一轮或本局背叛过我哪怕一次，以后无论隔多少代再遇到他，我都会直接背叛；对从未背叛过我的人则一直合作。',
+    zh: {
+      grudge: {
+        name: '跨轮记仇老六',
+        prompt:
+          '首回合善意合作。但我非常记仇：只要某个具体对手在之前任何一轮或本局背叛过我哪怕一次，以后无论隔多少代再遇到他，我都会直接背叛；对从未背叛过我的人则一直合作。',
+      },
+      low_hp: {
+        name: '残血狂暴保命',
+        prompt:
+          '平时像以牙还牙一样首回合合作、随后模仿对手上一手；但在生态演化战中，一旦我的自身能量低于 28，为了活命就会立刻翻脸背叛抢能量；只要能量恢复到 35 以上就继续恢复正常合作策略。',
+      },
+      periodic: {
+        name: '宽容周期偷袭',
+        prompt:
+          '平时对对手很宽容，只有对手在本局连续背叛我 2 次才会反击背叛；但是每到第 4、8、12 等 4 的倍数小回合时，我会偷偷背叛 1 次试探对方反应。',
+      },
     },
-    low_hp: {
-      name: '残血狂暴保命',
-      prompt:
-        '平时像以牙还牙一样首回合合作、随后模仿对手上一手；但在生态演化战中，一旦我的自身能量低于 28，为了活命就会立刻翻脸背叛抢能量；只要能量恢复到 35 以上就继续恢复正常合作策略。',
-    },
-    periodic: {
-      name: '宽容周期偷袭',
-      prompt:
-        '平时对对手很宽容，只有对手在本局连续背叛我 2 次才会反击背叛；但是每到第 4、8、12 等 4 的倍数小回合时，我会偷偷背叛 1 次试探对方反应。',
+    en: {
+      grudge: {
+        name: 'Grudge Holder',
+        prompt:
+          'Start by cooperating. I hold grudges across rounds: if a specific opponent has EVER defected against me in this match or any past round, defect against them forever whenever we meet again; otherwise always cooperate.',
+      },
+      low_hp: {
+        name: 'Low-HP Berserker',
+        prompt:
+          'Normally play Tit-for-Tat (cooperate first, then copy opponent\'s last move). In Eco-Evolution mode, if my energy drops below 28, panic and defect to survive; once energy recovers to 35 or above, return to normal Tit-for-Tat.',
+      },
+      periodic: {
+        name: 'Periodic Backstabber',
+        prompt:
+          'Generally forgiving: only retaliate with Defect if the opponent defected twice in a row in this match. However, on every 4th play (play 4, 8, 12, etc.), sneak in a single Defect to test them.',
+      },
     },
   };
 
@@ -111,6 +138,7 @@
     lastRunPoolOrder: [],
     lastRunPoolColorSlot: new Map(),
     isSavingMatch: false,
+    inspectedStrategyId: null,
   };
 
   let arena = null;
@@ -141,8 +169,11 @@
   function buildOutcomeDistBarHtml(counts, large) {
     const total = MATCH_OUTCOME_ORDER.reduce((sum, k) => sum + (counts[k] || 0), 0);
     if (total <= 0) return '<span style="color:var(--muted);">—</span>';
-    const titleParts = MATCH_OUTCOME_ORDER.filter((k) => (counts[k] || 0) > 0).map(
-      (k) => `${MATCH_OUTCOMES[k].label} ${Number.isInteger(counts[k]) ? counts[k] : counts[k].toFixed(1)}场`
+    const titleParts = MATCH_OUTCOME_ORDER.filter((k) => (counts[k] || 0) > 0).map((k) =>
+      t('outcomeUnit', {
+        label: I18n ? I18n.getOutcomeLabel(k, false) : MATCH_OUTCOMES[k].label,
+        count: Number.isInteger(counts[k]) ? counts[k] : counts[k].toFixed(1),
+      })
     );
     const segs = MATCH_OUTCOME_ORDER.map((k) => {
       const c = counts[k] || 0;
@@ -165,8 +196,14 @@
         bestKey = k;
       }
     }
-    if (total <= 0) return { meta: MATCH_OUTCOMES.mixed, pct: 0 };
-    return { meta: MATCH_OUTCOMES[bestKey], pct: (bestVal / total) * 100 };
+    const baseMeta = total <= 0 ? MATCH_OUTCOMES.mixed : MATCH_OUTCOMES[bestKey];
+    const key = total <= 0 ? 'mixed' : bestKey;
+    const meta = {
+      ...baseMeta,
+      label: I18n ? I18n.getOutcomeLabel(key, false) : baseMeta.label,
+      shortLabel: I18n ? I18n.getOutcomeShortLabel(key) : baseMeta.shortLabel,
+    };
+    return { meta, pct: total <= 0 ? 0 : (bestVal / total) * 100 };
   }
 
   /* ==================== STAGE & RESULTS TAB NAVIGATION ==================== */
@@ -300,8 +337,8 @@
     bar.innerHTML = visiblePresets
       .map(
         (p) => `
-      <button type="button" class="preset-chip ${p.isEco ? 'preset-eco' : ''} ${state.activePresetId === p.id ? 'active' : ''}" data-preset="${p.id}" title="${escapeHtml(p.desc)}">
-        ${escapeHtml(p.name)}
+      <button type="button" class="preset-chip ${p.isEco ? 'preset-eco' : ''} ${state.activePresetId === p.id ? 'active' : ''}" data-preset="${p.id}" title="${escapeHtml(I18n ? I18n.getPresetDesc(p) : p.desc)}">
+        ${escapeHtml(I18n ? I18n.getPresetName(p) : p.name)}
       </button>`
       )
       .join('');
@@ -309,7 +346,9 @@
     const activePreset = visiblePresets.find((p) => p.id === state.activePresetId);
     const descEl = $('active-preset-desc');
     if (activePreset) {
-      descEl.textContent = `配方说明：${activePreset.desc}`;
+      descEl.textContent = t('presetDescPrefix', {
+        desc: I18n ? I18n.getPresetDesc(activePreset) : activePreset.desc,
+      });
       descEl.classList.remove('hidden');
     } else {
       descEl.classList.add('hidden');
@@ -357,9 +396,9 @@
     const btnAll = document.querySelector('[data-lib-filter="all"]');
     const btnBuiltin = document.querySelector('[data-lib-filter="builtin"]');
     const btnCustom = document.querySelector('[data-lib-filter="custom"]');
-    if (btnAll) btnAll.textContent = `全部 (${allStrategies.length})`;
-    if (btnBuiltin) btnBuiltin.textContent = `经典 (${builtinCount})`;
-    if (btnCustom) btnCustom.textContent = `社区自创 (${customCount})`;
+    if (btnAll) btnAll.textContent = t('filterAllCount', { n: allStrategies.length });
+    if (btnBuiltin) btnBuiltin.textContent = t('filterBuiltinCount', { n: builtinCount });
+    if (btnCustom) btnCustom.textContent = t('filterCustomCount', { n: customCount });
 
     const q = (state.librarySearch || '').trim().toLowerCase();
     const filtered = allStrategies.filter((s) => {
@@ -367,7 +406,7 @@
       if (state.libraryFilter === 'builtin' && isCustom) return false;
       if (state.libraryFilter === 'custom' && !isCustom) return false;
       if (q) {
-        const hay = `${s.name} ${s.englishName || ''} ${s.tag || ''} ${s.description || ''} ${s.author || ''}`.toLowerCase();
+        const hay = `${s.name} ${s.englishName || ''} ${s.tag || ''} ${s.englishTag || ''} ${s.description || ''} ${s.englishDescription || ''} ${s.author || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -375,21 +414,21 @@
 
     $('library-total-badge').textContent =
       filtered.length === allStrategies.length
-        ? `共 ${allStrategies.length} 种`
-        : `显示 ${filtered.length} / ${allStrategies.length} 种`;
+        ? t('libTotalCount', { n: allStrategies.length })
+        : t('libFilteredCount', { shown: filtered.length, total: allStrategies.length });
 
     if (filtered.length === 0) {
       if (state.libraryFilter === 'custom' && customCount === 0) {
         container.innerHTML = `
           <div class="library-empty">
-            <div class="library-empty-title">还没有社区自创人格</div>
-            <p class="library-empty-desc">即将接入 Gemini 自然语言编译：朋友们提交描述后，所有人格都会自动出现在这里供自由选用。</p>
+            <div class="library-empty-title">${escapeHtml(t('libEmptyCustomTitle'))}</div>
+            <p class="library-empty-desc">${escapeHtml(t('libEmptyCustomDesc'))}</p>
           </div>`;
       } else {
         container.innerHTML = `
           <div class="library-empty">
-            <div class="library-empty-title">没有找到匹配的人格</div>
-            <p class="library-empty-desc">试试清空搜索关键词或切换到「全部」。</p>
+            <div class="library-empty-title">${escapeHtml(t('libEmptySearchTitle'))}</div>
+            <p class="library-empty-desc">${escapeHtml(t('libEmptySearchDesc'))}</p>
           </div>`;
       }
       return;
@@ -401,21 +440,21 @@
         const inPool = count > 0;
         const sourceBadge =
           s.source === 'custom'
-            ? `<span class="lib-source-badge is-custom">by ${escapeHtml(s.author || '匿名')}</span>`
-            : `<span class="lib-source-badge">经典</span>`;
+            ? `<span class="lib-source-badge is-custom">${escapeHtml(t('badgeCustomBy', { author: s.author || t('anonymous') }))}</span>`
+            : `<span class="lib-source-badge">${escapeHtml(t('badgeBuiltin'))}</span>`;
 
         const inspectBtn =
           s.source === 'custom'
-            ? `<button type="button" class="lib-inspect-btn" data-lib-inspect="${s.id}" title="查看自然语言描述与确定性规则">规则</button>`
+            ? `<button type="button" class="lib-inspect-btn" data-lib-inspect="${s.id}" title="${escapeHtml(t('btnInspectRulesTitle'))}">${escapeHtml(t('btnInspectRules'))}</button>`
             : '';
 
         const actionBtn = inPool
-          ? `<button type="button" class="lib-action-btn is-in-pool" data-lib-remove="${s.id}" title="点击移出本场参赛池">
+          ? `<button type="button" class="lib-action-btn is-in-pool" data-lib-remove="${s.id}" title="${escapeHtml(t('btnInPoolTitle'))}">
                <span class="lib-match-dot" style="background:${s.color};"></span>
-               <span>已在池中</span>
+               <span>${escapeHtml(t('btnInPool'))}</span>
              </button>`
           : `<button type="button" class="lib-action-btn" data-lib-add="${s.id}">
-               ＋ 加入池子
+               ${escapeHtml(t('btnAddToPool'))}
              </button>`;
 
         return `
@@ -423,11 +462,11 @@
           ${avatarHtml(s, { size: 36, neutral: !inPool })}
           <div class="lib-row-main">
             <div class="lib-row-head">
-              <span class="lib-row-name">${escapeHtml(s.name)}</span>
+              <span class="lib-row-name">${escapeHtml(stratName(s))}</span>
               ${sourceBadge}
-              <span class="lib-row-tag">${escapeHtml(s.tag)}</span>
+              <span class="lib-row-tag">${escapeHtml(stratTag(s))}</span>
             </div>
-            <p class="lib-row-desc">${escapeHtml(s.description)}</p>
+            <p class="lib-row-desc">${escapeHtml(stratDesc(s))}</p>
           </div>
           <div class="lib-row-action">
             ${inspectBtn}
@@ -458,8 +497,8 @@
     if (activeIds.length === 0) {
       container.innerHTML = `
         <div class="pool-empty">
-          <div class="pool-empty-title">参赛池还是空的</div>
-          <p class="pool-empty-desc">从左侧「人格库」点击 <strong>＋ 加入池子</strong>，或者直接点上方快捷配方一键填入。</p>
+          <div class="pool-empty-title">${escapeHtml(t('poolEmptyTitle'))}</div>
+          <p class="pool-empty-desc">${t('poolEmptyDesc')}</p>
         </div>`;
       return;
     }
@@ -470,26 +509,29 @@
         if (!s) return '';
         const count = state.config.counts[sid] || 0;
         const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-        const sourceText = s.source === 'custom' ? `by ${s.author || '匿名'}` : '经典';
+        const sourceText =
+          s.source === 'custom'
+            ? t('badgeCustomBy', { author: s.author || t('anonymous') })
+            : t('badgeBuiltin');
         return `
         <div class="pool-row" data-pool-row="${s.id}" style="border-left:3px solid ${s.color};">
           <div class="pool-row-left">
             ${avatarHtml(s, { size: 32 })}
             <div class="pool-row-meta">
               <div class="pool-row-name-line">
-                <span class="pool-row-name">${escapeHtml(s.name)}</span>
+                <span class="pool-row-name">${escapeHtml(stratName(s))}</span>
                 <span class="pool-row-source">${escapeHtml(sourceText)}</span>
               </div>
-              <span class="pool-row-share" data-share-strat="${s.id}">占比 ${pct}%</span>
+              <span class="pool-row-share" data-share-strat="${s.id}">${escapeHtml(t('poolSharePct', { pct }))}</span>
             </div>
           </div>
           <div class="pool-row-controls">
             <div class="stepper">
-              <button type="button" class="stepper-btn" data-delta="-1" data-strat="${s.id}" aria-label="减少">−</button>
+              <button type="button" class="stepper-btn" data-delta="-1" data-strat="${s.id}" aria-label="${escapeHtml(t('poolDecreaseAria'))}">−</button>
               <input type="number" class="stepper-input" min="0" max="40" value="${count}" data-num-strat="${s.id}" />
-              <button type="button" class="stepper-btn" data-delta="1" data-strat="${s.id}" aria-label="增加">+</button>
+              <button type="button" class="stepper-btn" data-delta="1" data-strat="${s.id}" aria-label="${escapeHtml(t('poolIncreaseAria'))}">+</button>
             </div>
-            <button type="button" class="pool-remove-btn" data-pool-remove="${s.id}" title="移出参赛池" aria-label="移出参赛池">✕</button>
+            <button type="button" class="pool-remove-btn" data-pool-remove="${s.id}" title="${escapeHtml(t('poolRemoveTitle'))}" aria-label="${escapeHtml(t('poolRemoveTitle'))}">✕</button>
           </div>
         </div>`;
       })
@@ -596,15 +638,16 @@
     const total = getTotalPrisoners();
     const activeTypes = activeIds.length;
 
-    $('pop-total-badge').textContent = `共 ${total} 人`;
-    $('pop-active-types').textContent = `${activeTypes} 种上场`;
+    $('pop-total-badge').textContent = t('poolTotalBadge', { n: total });
+    $('pop-active-types').textContent = t('poolTypesBadge', { n: activeTypes });
+    $('advanced-chevron').textContent = state.advancedOpen ? t('chevronCollapse') : t('chevronExpand');
 
     // Update each active pool row's live percentage badge
     for (const sid of activeIds) {
       const c = state.config.counts[sid] || 0;
       const shareEl = document.querySelector(`[data-share-strat="${sid}"]`);
       if (shareEl) {
-        shareEl.textContent = c > 0 && total > 0 ? `占比 ${Math.round((c / total) * 100)}%` : '0%';
+        shareEl.textContent = c > 0 && total > 0 ? t('poolSharePct', { pct: Math.round((c / total) * 100) }) : '0%';
       }
     }
 
@@ -615,7 +658,7 @@
         if (!s) return '';
         const c = state.config.counts[sid] || 0;
         const pct = total > 0 ? (c / total) * 100 : 0;
-        return `<div class="pop-stack-seg" style="width:${pct}%; background:${s.color};" title="${escapeHtml(s.name)}: ${c}人"></div>`;
+        return `<div class="pop-stack-seg" style="width:${pct}%; background:${s.color};" title="${escapeHtml(t('popStackTooltip', { name: stratName(s), count: c }))}"></div>`;
       })
       .join('');
 
@@ -637,13 +680,11 @@
       $('val-macro-rounds').textContent = 80;
     }
 
-    $('label-macro-rounds').textContent = isEco ? '最大演化代数' : '大回合数（换对手次数）';
-    $('unit-macro-rounds').textContent = isEco ? '代' : '轮';
-    $('hint-macro-rounds').textContent = isEco
-      ? '每代结束后结算能量淘汰（≤0）与分裂繁衍（≥100）；全员灭绝则提前终止。'
-      : '每进入一个新的大回合，池内所有囚徒重新洗牌随机配对。';
+    $('label-macro-rounds').textContent = isEco ? t('labelMacroEco') : t('labelMacroTourney');
+    $('unit-macro-rounds').textContent = isEco ? t('unitGen') : t('unitRound');
+    $('hint-macro-rounds').textContent = isEco ? t('hintMacroEco') : t('hintMacroTourney');
 
-    $('label-sub-rounds').textContent = isEco ? '每代连打小回合数' : '每对连打小回合数';
+    $('label-sub-rounds').textContent = isEco ? t('labelSubEco') : t('labelSubTourney');
 
     const upkeep = state.config.eco.upkeepCost;
     if (isEco) {
@@ -651,14 +692,19 @@
       const ddNet = 1 - upkeep;
       const dcNet = 5 - upkeep;
       const cdNet = 0 - upkeep;
-      $('eco-net-preview').textContent = `净能量：共赢 ${formatSigned(ccNet)} · 互撕 ${formatSigned(ddNet)} · 收割 ${formatSigned(dcNet)} / ${formatSigned(cdNet)}`;
-      $('payoff-panel-title').textContent = `净能量矩阵（基础收益 − ${upkeep.toFixed(1)} 代谢）`;
+      $('eco-net-preview').textContent = t('ecoNetPreview', {
+        cc: formatSigned(ccNet),
+        dd: formatSigned(ddNet),
+        dc: formatSigned(dcNet),
+        cd: formatSigned(cdNet),
+      });
+      $('payoff-panel-title').textContent = t('payoffTitleEco', { upkeep: upkeep.toFixed(1) });
       $('payoff-cc-val').textContent = `${formatSigned(ccNet)} / ${formatSigned(ccNet)}`;
       $('payoff-dd-val').textContent = `${formatSigned(ddNet)} / ${formatSigned(ddNet)}`;
       $('payoff-dc-val').textContent = `${formatSigned(dcNet)} / ${formatSigned(cdNet)}`;
       $('payoff-cd-val').textContent = `${formatSigned(cdNet)} / ${formatSigned(dcNet)}`;
     } else {
-      $('payoff-panel-title').textContent = '经典收益矩阵（5 / 0 规则）';
+      $('payoff-panel-title').textContent = t('payoffTitleClassic');
       $('payoff-cc-val').textContent = '+3 / +3';
       $('payoff-dd-val').textContent = '+1 / +1';
       $('payoff-dc-val').textContent = '+5 / +0';
@@ -677,39 +723,63 @@
       const totalUniquePairs = total >= 2 ? (total * (total - 1)) / 2 : 0;
       $('round-robin-info').innerHTML =
         total >= 2
-          ? `全员循环赛自动安排 <strong>${effectiveMacro}</strong> 轮，让全部 <strong>${totalUniquePairs}</strong> 对囚徒两两交手一次${
-              total % 2 === 1 ? '（每轮 1 人轮空）' : ''
-            }。`
-          : '请至少添加 2 名囚徒。';
+          ? t('rrInfoHtml', {
+              rounds: effectiveMacro,
+              pairs: totalUniquePairs,
+              bye: total % 2 === 1 ? t('rrByeSuffix') : '',
+            })
+          : t('rrNeedTwo');
     }
 
     const effCap = Math.max(state.config.eco.maxPopulation, total);
 
     // Update 1-line collapsed summary in Advanced Rules drawer
     if (isEco) {
-      $('advanced-summary-text').textContent = `最多 ${effectiveMacro} 代 · 每代 ${state.config.subRounds} 局 · 代谢 ${upkeep.toFixed(1)}/局 · 上限 ${effCap} 人`;
+      $('advanced-summary-text').textContent = t('advSummaryEco', {
+        rounds: effectiveMacro,
+        sub: state.config.subRounds,
+        upkeep: upkeep.toFixed(1),
+        cap: effCap,
+      });
     } else if (isRR) {
-      $('advanced-summary-text').textContent = `全员循环赛 · 每对连打 ${state.config.subRounds} 局`;
+      $('advanced-summary-text').textContent = t('advSummaryRR', { sub: state.config.subRounds });
     } else {
-      $('advanced-summary-text').textContent = `随机匹配池 · ${effectiveMacro} 轮换对手 · 每对连打 ${state.config.subRounds} 局`;
+      $('advanced-summary-text').textContent = t('advSummaryRandom', {
+        rounds: effectiveMacro,
+        sub: state.config.subRounds,
+      });
     }
 
     // Update Sticky Launch Dock 1-line summary
     if (isEco) {
-      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 生态演化战 · 上限 ${effCap} 人`;
+      $('launch-summary-text').textContent = t('launchSummaryEco', {
+        total,
+        types: activeTypes,
+        cap: effCap,
+      });
     } else if (isRR) {
-      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 全员循环赛（${effectiveMacro} 轮 × ${state.config.subRounds} 局）`;
+      $('launch-summary-text').textContent = t('launchSummaryRR', {
+        total,
+        types: activeTypes,
+        rounds: effectiveMacro,
+        sub: state.config.subRounds,
+      });
     } else {
-      $('launch-summary-text').textContent = `${total} 名囚徒（${activeTypes} 种人格）· 随机匹配（${effectiveMacro} 轮 × ${state.config.subRounds} 局）`;
+      $('launch-summary-text').textContent = t('launchSummaryRandom', {
+        total,
+        types: activeTypes,
+        rounds: effectiveMacro,
+        sub: state.config.subRounds,
+      });
     }
 
     const errEl = $('config-error');
     const valid = total >= 2 && total <= 120;
     if (total < 2) {
-      errEl.textContent = '池子里至少需要 2 名囚徒才能开始模拟。';
+      errEl.textContent = t('errMinPrisoners');
       errEl.classList.remove('hidden');
     } else if (total > 120) {
-      errEl.textContent = '单次模拟人数上限为 120 名囚徒，请适当调小人数。';
+      errEl.textContent = t('errMaxPrisoners');
       errEl.classList.remove('hidden');
     } else {
       errEl.classList.add('hidden');
@@ -824,8 +894,18 @@
     const isEco = Boolean(sim.isEco);
 
     $('arena-round-text').textContent = isEco
-      ? `第 ${frame.macroRound} / ${sim.config.macroRounds} 代 · 小回合 ${frame.subRound} / ${sim.config.subRounds}`
-      : `大回合 ${frame.macroRound} / ${sim.config.macroRounds} · 小回合 ${frame.subRound} / ${sim.config.subRounds}`;
+      ? t('arenaRoundEco', {
+          macro: frame.macroRound,
+          maxMacro: sim.config.macroRounds,
+          sub: frame.subRound,
+          maxSub: sim.config.subRounds,
+        })
+      : t('arenaRoundTourney', {
+          macro: frame.macroRound,
+          maxMacro: sim.config.macroRounds,
+          sub: frame.subRound,
+          maxSub: sim.config.subRounds,
+        });
     $('arena-scrubber').value = index;
     $('arena-step-counter').textContent = `${frame.step} / ${sim.config.totalSteps}`;
 
@@ -835,19 +915,19 @@
     if (isEco) {
       $('live-duel-count').textContent = `${frame.totalAlive} / ${sim.config.eco.maxPopulation}`;
       $('live-duel-count').style.color = frame.totalAlive === 0 ? 'var(--red)' : 'var(--accent)';
-      $('live-duel-lbl').textContent = '当前存活 / 环境上限';
+      $('live-duel-lbl').textContent = t('liveAliveCapLbl');
       $('live-eco-stats').classList.remove('hidden');
       $('live-eco-births').textContent = `+${formatInt(frame.totalBirths)}`;
       $('live-eco-deaths').textContent = `-${formatInt(frame.totalDeaths)}`;
-      $('live-standings-title').textContent = '人格实时种群分布';
-      $('clash-feed-title').textContent = '本步演化事件与交锋';
+      $('live-standings-title').textContent = t('liveStandingsEcoTitle');
+      $('clash-feed-title').textContent = t('clashFeedEcoTitle');
     } else {
       $('live-duel-count').textContent = formatInt(totalDuels);
       $('live-duel-count').style.color = '';
-      $('live-duel-lbl').textContent = '已累计交锋次';
+      $('live-duel-lbl').textContent = t('liveDuelCountLbl');
       $('live-eco-stats').classList.add('hidden');
-      $('live-standings-title').textContent = '人格实时均分榜';
-      $('clash-feed-title').textContent = '本步交锋速报';
+      $('live-standings-title').textContent = t('liveStandingsTourneyTitle');
+      $('clash-feed-title').textContent = t('clashFeedTourneyTitle');
     }
 
     const ccPct = totalDuels > 0 ? (frame.outcomes.CC / totalDuels) * 100 : 0;
@@ -857,9 +937,9 @@
     $('bar-cc').style.width = ccPct + '%';
     $('bar-cd').style.width = cdPct + '%';
     $('bar-dd').style.width = ddPct + '%';
-    $('lbl-cc').textContent = `双赢 ${formatInt(frame.outcomes.CC)}`;
-    $('lbl-cd').textContent = `背叛 ${formatInt(frame.outcomes.CD)}`;
-    $('lbl-dd').textContent = `双输 ${formatInt(frame.outcomes.DD)}`;
+    $('lbl-cc').textContent = t('lblCC', { n: formatInt(frame.outcomes.CC) });
+    $('lbl-cd').textContent = t('lblCD', { n: formatInt(frame.outcomes.CD) });
+    $('lbl-dd').textContent = t('lblDD', { n: formatInt(frame.outcomes.DD) });
 
     if (isEco) {
       const cap = Math.max(1, sim.config.eco.maxPopulation);
@@ -867,21 +947,26 @@
         .map((item) => {
           const strat = strategyRegistry.get(item.strategyId);
           const w = item.aliveCount > 0 ? Math.max(3, (item.aliveCount / cap) * 100) : 0;
-          const labelRight = item.aliveCount > 0 ? `${item.aliveCount}人` : '灭绝';
+          const labelRight =
+            item.aliveCount > 0 ? t('standingAlive', { n: item.aliveCount }) : t('standingExtinct');
           const titleTip =
             item.aliveCount > 0
-              ? `${strat.name}: 存活 ${item.aliveCount} 人，平均能量 ${item.avgEnergy.toFixed(1)}`
-              : `${strat.name}: 已灭绝`;
+              ? t('standingTipAlive', {
+                  name: stratName(strat),
+                  count: item.aliveCount,
+                  energy: item.avgEnergy.toFixed(1),
+                })
+              : t('standingTipExtinct', { name: stratName(strat) });
           return `
           <div class="standing-row" title="${escapeHtml(titleTip)}" style="opacity:${item.aliveCount === 0 ? 0.45 : 1};">
             <div class="standing-name">
               <span class="strat-dot" style="background:${strat.color}; box-shadow:none; width:8px; height:8px;"></span>
-              <span>${escapeHtml(strat.shortName)}</span>
+              <span>${escapeHtml(stratShort(strat))}</span>
             </div>
             <div class="standing-track">
               <div class="standing-fill" style="width:${w}%; background:${strat.color};"></div>
             </div>
-            <div class="standing-score" style="color:${item.aliveCount === 0 ? 'var(--red)' : ''};">${labelRight}</div>
+            <div class="standing-score" style="color:${item.aliveCount === 0 ? 'var(--red)' : ''};">${escapeHtml(labelRight)}</div>
           </div>`;
         })
         .join('');
@@ -895,7 +980,7 @@
           <div class="standing-row">
             <div class="standing-name">
               <span class="strat-dot" style="background:${strat.color}; box-shadow:none; width:8px; height:8px;"></span>
-              <span>${escapeHtml(strat.shortName)}</span>
+              <span>${escapeHtml(stratShort(strat))}</span>
             </div>
             <div class="standing-track">
               <div class="standing-fill" style="width:${w}%; background:${strat.color};"></div>
@@ -909,24 +994,27 @@
     const feedItems = [];
     if (isEco && frame.events) {
       for (const d of frame.events.deaths.slice(0, 4)) {
+        const dp = sim.prisonerById.get(d.id);
         feedItems.push(`
           <div class="clash-item eco-event-death">
             <div class="clash-pair">
-              <span style="color:var(--red); font-weight:700;">☠ ${escapeHtml(d.label)}</span>
-              <span style="color:var(--muted);">能量耗尽</span>
+              <span style="color:var(--red); font-weight:700;">☠ ${escapeHtml(dp ? pLabel(dp) : d.label)}</span>
+              <span style="color:var(--muted);">${escapeHtml(t('feedEnergyDepleted'))}</span>
             </div>
-            <span class="clash-badge badge-cd">斩杀出局</span>
+            <span class="clash-badge badge-cd">${escapeHtml(t('feedEliminated'))}</span>
           </div>`);
       }
       for (const b of frame.events.births.slice(0, 4)) {
+        const bp = sim.prisonerById.get(b.id);
+        const pp = sim.prisonerById.get(b.parentId);
         feedItems.push(`
           <div class="clash-item eco-event-birth">
             <div class="clash-pair">
-              <span style="color:${b.color}; font-weight:700;">✦ ${escapeHtml(b.parentLabel)}</span>
+              <span style="color:${b.color}; font-weight:700;">✦ ${escapeHtml(pp ? pLabel(pp) : b.parentLabel)}</span>
               <span style="color:var(--muted);">→</span>
-              <span style="color:${b.color}; font-weight:700;">${escapeHtml(b.label)}</span>
+              <span style="color:${b.color}; font-weight:700;">${escapeHtml(bp ? pLabel(bp) : b.label)}</span>
             </div>
-            <span class="clash-badge badge-cc">分裂繁衍</span>
+            <span class="clash-badge badge-cc">${escapeHtml(t('feedReproduced'))}</span>
           </div>`);
       }
     }
@@ -939,8 +1027,8 @@
       const isCC = d.moveA === MOVE.COOPERATE && d.moveB === MOVE.COOPERATE;
       const isDD = d.moveA === MOVE.DEFECT && d.moveB === MOVE.DEFECT;
       const badgeCls = isCC ? 'badge-cc' : isDD ? 'badge-dd' : 'badge-cd';
-      const mA = d.moveA === MOVE.COOPERATE ? '合' : '背';
-      const mB = d.moveB === MOVE.COOPERATE ? '合' : '背';
+      const mA = d.moveA === MOVE.COOPERATE ? t('moveShortC') : t('moveShortD');
+      const mB = d.moveB === MOVE.COOPERATE ? t('moveShortC') : t('moveShortD');
       const scoreText =
         isEco && typeof d.deltaA === 'number'
           ? `${mA}/${mB} · ${formatSigned(d.deltaA)}/${formatSigned(d.deltaB)}`
@@ -948,22 +1036,22 @@
       feedItems.push(`
         <div class="clash-item">
           <div class="clash-pair">
-            <span style="color:${pA.color}; font-weight:700;">${escapeHtml(pA.label)}</span>
+            <span style="color:${pA.color}; font-weight:700;">${escapeHtml(pLabel(pA))}</span>
             <span style="color:var(--muted);">vs</span>
-            <span style="color:${pB.color}; font-weight:700;">${escapeHtml(pB.label)}</span>
+            <span style="color:${pB.color}; font-weight:700;">${escapeHtml(pLabel(pB))}</span>
           </div>
           <span class="clash-badge ${badgeCls}">${scoreText}</span>
         </div>`);
     }
 
     if (feedItems.length === 0 && isEco && frame.totalAlive === 0) {
-      feedItems.push(`<div class="clash-item eco-event-death"><span style="color:#fda4af;">☠ 池内已无存活个体，文明彻底灭绝。</span></div>`);
+      feedItems.push(`<div class="clash-item eco-event-death"><span style="color:#fda4af;">${escapeHtml(t('feedAllExtinct'))}</span></div>`);
     }
     $('clash-feed').innerHTML = feedItems.join('');
   }
 
   function handleArenaStateChange(info) {
-    $('btn-play-toggle').textContent = info.isPlaying ? '⏸ 暂停' : '▶ 继续播放';
+    $('btn-play-toggle').textContent = info.isPlaying ? t('btnPause') : t('btnPlay');
     $('arena-pulse-dot').classList.toggle('paused', !info.isPlaying);
   }
 
@@ -974,39 +1062,66 @@
   }
 
   /* ==================== VIEW 3: RESULTS SHARED HEADER ==================== */
-  function renderResultsView(sim) {
+  function renderResultsView(sim, { preserveCharts = false } = {}) {
     const isEco = Boolean(sim.isEco);
     const modeLabel =
       sim.config.mode === 'round_robin'
-        ? '全员循环赛'
+        ? t('modeRoundRobin')
         : isEco
-        ? '生态演化战'
-        : '随机匹配池';
+        ? t('modeEcoEvolution')
+        : t('modeRandomMatching');
 
     $('results-meta').textContent = isEco
-      ? `${modeLabel} · 初始 ${sim.ecoSummary.initialPopulation} → 终局 ${sim.ecoSummary.finalPopulation} 人（上限 ${sim.config.eco.maxPopulation}） · 代谢 ${sim.config.eco.upkeepCost.toFixed(1)}/局 · ${sim.config.macroRounds} 代 × ${sim.config.subRounds} 局 · 种子 #${sim.config.seed}`
-      : `${modeLabel} · ${sim.summary.totalPrisoners} 名囚徒 · ${sim.config.macroRounds} 大回合 × ${sim.config.subRounds} 小回合 · 种子 #${sim.config.seed}`;
+      ? t('resultsMetaEco', {
+          mode: modeLabel,
+          init: sim.ecoSummary.initialPopulation,
+          final: sim.ecoSummary.finalPopulation,
+          cap: sim.config.eco.maxPopulation,
+          upkeep: sim.config.eco.upkeepCost.toFixed(1),
+          rounds: sim.config.macroRounds,
+          sub: sim.config.subRounds,
+          seed: sim.config.seed,
+        })
+      : t('resultsMetaTourney', {
+          mode: modeLabel,
+          total: sim.summary.totalPrisoners,
+          rounds: sim.config.macroRounds,
+          sub: sim.config.subRounds,
+          seed: sim.config.seed,
+        });
 
     // Eco Verdict Banner
     const verdictEl = $('eco-verdict-banner');
     if (isEco && sim.ecoSummary) {
       const es = sim.ecoSummary;
+      const verdictText = I18n ? I18n.formatEcoVerdict(sim) : { title: es.verdictTitle, narrative: es.narrative };
       const milestonesHtml = es.extinctList
         .map(
           (ex) => `
           <span class="eco-milestone-pill">
             <span class="strat-dot" style="background:${ex.color}; box-shadow:none; width:7px; height:7px;"></span>
-            <span>${escapeHtml(ex.name)}：第 ${ex.extinctMacroRound} 代灭绝</span>
+            <span>${escapeHtml(
+              t('ecoMilestoneExtinct', {
+                name: I18n ? I18n.getStrategyNameById(ex.strategyId, ex.name) : ex.name,
+                round: ex.extinctMacroRound,
+              })
+            )}</span>
           </span>`
         )
         .join('');
       verdictEl.className = `eco-verdict-banner verdict-${es.verdictType}`;
       verdictEl.innerHTML = `
         <div class="eco-verdict-head">
-          <h3 class="eco-verdict-title">${escapeHtml(es.verdictTitle)}</h3>
-          <span class="mono" style="font-size:0.78rem; color:var(--muted);">初始能量 ${sim.config.eco.initialEnergy} · ≤${sim.config.eco.killThreshold} 斩杀 · ≥${sim.config.eco.reproThreshold} 繁衍</span>
+          <h3 class="eco-verdict-title">${escapeHtml(verdictText.title)}</h3>
+          <span class="mono" style="font-size:0.78rem; color:var(--muted);">${escapeHtml(
+            t('ecoRulesChip', {
+              init: sim.config.eco.initialEnergy,
+              kill: sim.config.eco.killThreshold,
+              repro: sim.config.eco.reproThreshold,
+            })
+          )}</span>
         </div>
-        <p class="eco-verdict-desc">${escapeHtml(es.narrative)}</p>
+        <p class="eco-verdict-desc">${escapeHtml(verdictText.narrative)}</p>
         ${milestonesHtml ? `<div class="eco-milestones">${milestonesHtml}</div>` : ''}
       `;
     } else {
@@ -1015,6 +1130,11 @@
     }
 
     const topStrat = sim.summary.topStrategy;
+    const topStratName = topStrat
+      ? I18n
+        ? I18n.getStrategyNameById(topStrat.strategyId, topStrat.name)
+        : topStrat.name
+      : '';
     const topP = sim.summary.topPrisoner;
     const o = sim.summary.outcomes;
     const totalP = Math.max(1, sim.summary.totalPlays);
@@ -1024,71 +1144,110 @@
       const allDead = es.finalPopulation === 0;
       $('kpi-grid').innerHTML = `
         <div class="kpi-card">
-          <div class="kpi-label">${allDead ? '生态结局' : '终局主导人格'}</div>
+          <div class="kpi-label">${escapeHtml(allDead ? t('kpiEcoOutcome') : t('kpiEcoDominant'))}</div>
           ${
             allDead
-              ? `<div class="kpi-value" style="color:var(--red);">☠ 全员灭绝</div>
-                 <div class="kpi-sub">第 ${es.extinctionMacroRound} 代全部能量耗尽</div>`
+              ? `<div class="kpi-value" style="color:var(--red);">${escapeHtml(t('kpiAllDead'))}</div>
+                 <div class="kpi-sub">${escapeHtml(t('kpiAllDeadSub', { round: es.extinctionMacroRound }))}</div>`
               : `<div class="kpi-value" style="color:${topStrat.color};">
                    <span class="strat-dot" style="background:${topStrat.color};"></span>
-                   ${escapeHtml(topStrat.name)}
+                   ${escapeHtml(topStratName)}
                  </div>
-                 <div class="kpi-sub">存活 ${topStrat.finalCount} 人（占 ${(topStrat.finalShare * 100).toFixed(0)}%）· 均能 ${topStrat.avgFinalEnergy.toFixed(1)}</div>`
+                 <div class="kpi-sub">${escapeHtml(
+                   t('kpiDominantSub', {
+                     count: topStrat.finalCount,
+                     share: (topStrat.finalShare * 100).toFixed(0),
+                     energy: topStrat.avgFinalEnergy.toFixed(1),
+                   })
+                 )}</div>`
           }
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">种群规模演变</div>
-          <div class="kpi-value">${es.initialPopulation} → <span style="color:${allDead ? 'var(--red)' : 'var(--accent)'};">${es.finalPopulation}</span> <span style="font-size:0.85rem; color:var(--muted); font-weight:600;">人</span></div>
-          <div class="kpi-sub">峰值 ${es.peakPopulation} 人（第 ${es.peakPopulationMacroRound} 代）· 上限 ${sim.config.eco.maxPopulation}</div>
+          <div class="kpi-label">${escapeHtml(t('kpiPopEvolution'))}</div>
+          <div class="kpi-value">${es.initialPopulation} → <span style="color:${allDead ? 'var(--red)' : 'var(--accent)'};">${es.finalPopulation}</span>${I18n && I18n.isEn() ? '' : ` <span style="font-size:0.85rem; color:var(--muted); font-weight:600;">${escapeHtml(t('unitPerson'))}</span>`}</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiPopPeakSub', {
+              peak: es.peakPopulation,
+              round: es.peakPopulationMacroRound,
+              cap: sim.config.eco.maxPopulation,
+            })
+          )}</div>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">繁衍与斩杀总计</div>
+          <div class="kpi-label">${escapeHtml(t('kpiBirthsDeaths'))}</div>
           <div class="kpi-value">
             <span style="color:var(--green);">+${formatInt(es.totalBirths)}</span>
             <span style="color:var(--muted); font-size:0.95rem;">/</span>
             <span style="color:var(--red);">-${formatInt(es.totalDeaths)}</span>
           </div>
-          <div class="kpi-sub">累计诞生 ${formatInt(sim.summary.totalEverPrisoners)} 名个体 · ${formatInt(sim.summary.totalPlays)} 次交锋</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiBirthsDeathsSub', {
+              ever: formatInt(sim.summary.totalEverPrisoners),
+              plays: formatInt(sim.summary.totalPlays),
+            })
+          )}</div>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">全场合作率</div>
+          <div class="kpi-label">${escapeHtml(t('kpiOverallCoop'))}</div>
           <div class="kpi-value" style="color:var(--green);">${formatPct(sim.summary.overallCoopRate)}</div>
-          <div class="kpi-sub">双赢 ${((o.CC / totalP) * 100).toFixed(0)}% · 背叛 ${((o.CD / totalP) * 100).toFixed(0)}% · 双输 ${((o.DD / totalP) * 100).toFixed(0)}%</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiCoopBreakdown', {
+              cc: ((o.CC / totalP) * 100).toFixed(0),
+              cd: ((o.CD / totalP) * 100).toFixed(0),
+              dd: ((o.DD / totalP) * 100).toFixed(0),
+            })
+          )}</div>
         </div>
       `;
     } else {
       $('kpi-grid').innerHTML = `
         <div class="kpi-card">
-          <div class="kpi-label">冠军人格（最高均分）</div>
+          <div class="kpi-label">${escapeHtml(t('kpiChampStrat'))}</div>
           <div class="kpi-value" style="color:${topStrat.color};">
             <span class="strat-dot" style="background:${topStrat.color};"></span>
-            ${escapeHtml(topStrat.name)}
+            ${escapeHtml(topStratName)}
           </div>
-          <div class="kpi-sub">均分 ${topStrat.avgScore.toFixed(1)} · 场均 ${topStrat.avgPerPlay.toFixed(2)} 分/局</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiChampSub', {
+              avg: topStrat.avgScore.toFixed(1),
+              perPlay: topStrat.avgPerPlay.toFixed(2),
+            })
+          )}</div>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">个人得分王 MVP</div>
+          <div class="kpi-label">${escapeHtml(t('kpiMvp'))}</div>
           <div class="kpi-value" style="color:${topP.color};">
             <span class="strat-dot" style="background:${topP.color};"></span>
-            <span>${escapeHtml(topP.label)}</span>
+            <span>${escapeHtml(pLabel(topP))}</span>
           </div>
-          <div class="kpi-sub">总分 ${formatInt(topP.score)} · 合作率 ${formatPct(topP.coopRate)}</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiMvpSub', {
+              score: formatInt(topP.score),
+              coop: formatPct(topP.coopRate),
+            })
+          )}</div>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">全场合作率</div>
+          <div class="kpi-label">${escapeHtml(t('kpiOverallCoop'))}</div>
           <div class="kpi-value" style="color:var(--green);">${formatPct(sim.summary.overallCoopRate)}</div>
-          <div class="kpi-sub">双赢 ${((o.CC / totalP) * 100).toFixed(0)}% · 背叛 ${((o.CD / totalP) * 100).toFixed(0)}% · 双输 ${((o.DD / totalP) * 100).toFixed(0)}%</div>
+          <div class="kpi-sub">${escapeHtml(
+            t('kpiCoopBreakdown', {
+              cc: ((o.CC / totalP) * 100).toFixed(0),
+              cd: ((o.CD / totalP) * 100).toFixed(0),
+              dd: ((o.DD / totalP) * 100).toFixed(0),
+            })
+          )}</div>
         </div>
 
         <div class="kpi-card">
-          <div class="kpi-label">博弈总规模</div>
-          <div class="kpi-value">${formatInt(sim.summary.totalPlays)} <span style="font-size:0.85rem; color:var(--muted); font-weight:600;">次交锋</span></div>
-          <div class="kpi-sub">共 ${formatInt(sim.summary.totalMatches)} 场配对对决</div>
+          <div class="kpi-label">${escapeHtml(t('kpiTotalScale'))}</div>
+          <div class="kpi-value">${formatInt(sim.summary.totalPlays)} <span style="font-size:0.85rem; color:var(--muted); font-weight:600;">${escapeHtml(t('kpiTotalPlaysUnit'))}</span></div>
+          <div class="kpi-sub">${escapeHtml(t('kpiTotalMatchesSub', { matches: formatInt(sim.summary.totalMatches) }))}</div>
         </div>
       `;
     }
@@ -1099,30 +1258,34 @@
       if (!popChart) {
         popChart = new PopulationChart($('population-evolution-chart'), $('population-chart-tooltip'));
       }
-      popChart.setChartStyle('stacked');
-      popChart.setData(sim);
+      if (!preserveCharts) {
+        popChart.setChartStyle('stacked');
+        popChart.setData(sim);
+      } else {
+        popChart.render();
+      }
       syncPopChartControls();
       renderLegend($('pop-chart-legend'), sim, popChart, true);
     }
 
     // ---- Strategy Tab: Energy / Score Curves ----
     $('btn-strat-metric-energy').classList.toggle('hidden', !isEco);
-    $('strat-chart-title').textContent = isEco ? '各人格能量与得分走势' : '各人格得分走势曲线';
-    $('strat-chart-subtitle').textContent = isEco
-      ? '展示存活群体的平均能量（含 0 斩杀线与 100 繁衍线）及队内区间，人格灭绝后曲线自动中止'
-      : '展示各人格的平均曲线与队内最高/最低区间带，悬停查看任意回合详情';
-    $('strat-lb-title').textContent = isEco ? '人格生态演替总榜' : '人格总榜';
-    $('strat-lb-subtitle').textContent = isEco
-      ? '各人格的初始与终局人数、灭绝代数、峰值规模、繁衍斩杀统计与合作率'
-      : '各人格在本次实验中的平均总分、场均得分、队内波动与合作率';
+    $('strat-chart-title').textContent = isEco ? t('stratChartEcoTitle') : t('stratChartTourneyTitle');
+    $('strat-chart-subtitle').textContent = isEco ? t('stratChartEcoSub') : t('stratChartTourneySub');
+    $('strat-lb-title').textContent = isEco ? t('stratLbEcoTitle') : t('stratLbTourneyTitle');
+    $('strat-lb-subtitle').textContent = isEco ? t('stratLbEcoSub') : t('stratLbTourneySub');
 
     if (!stratChart) {
       stratChart = new ScoreCurveChart($('strategy-score-chart'), $('strategy-chart-tooltip'), {
         viewMode: 'strategy',
       });
     }
-    stratChart.setMetric(isEco ? 'energy' : 'cumulative');
-    stratChart.setData(sim);
+    if (!preserveCharts) {
+      stratChart.setMetric(isEco ? 'energy' : 'cumulative');
+      stratChart.setData(sim);
+    } else {
+      stratChart.render();
+    }
     syncStrategyChartControls();
     renderLegend($('strat-chart-legend'), sim, stratChart, isEco);
     renderStrategyLeaderboard(sim);
@@ -1137,34 +1300,43 @@
         onSelectMacroRound: handleChartMacroRoundClick,
       });
     }
-    indChart.setMetric(isEco ? 'energy' : 'cumulative');
-    indChart.setOnlySelected(false);
-    indChart.setData(sim);
-    indChart.setSelectedPrisoner(state.selectedPrisonerId);
+    if (!preserveCharts) {
+      indChart.setMetric(isEco ? 'energy' : 'cumulative');
+      indChart.setOnlySelected(false);
+      indChart.setData(sim);
+      indChart.setSelectedPrisoner(state.selectedPrisonerId);
+    } else {
+      indChart.render();
+    }
     syncIndividualChartControls();
 
     const lbFilter = $('ind-lb-strategy-filter');
     lbFilter.innerHTML =
-      '<option value="all">全部人格</option>' +
+      `<option value="all">${escapeHtml(t('optAllPersonas'))}</option>` +
       sim.activeStrategyIds
-        .map((sid) => `<option value="${sid}">${escapeHtml(strategyRegistry.get(sid).name)}</option>`)
+        .map((sid) => `<option value="${sid}">${escapeHtml(stratName(strategyRegistry.get(sid)))}</option>`)
         .join('');
-    lbFilter.value = 'all';
+    lbFilter.value = state.indLbFilter || 'all';
 
     const oppFilter = $('ind-opp-filter');
     oppFilter.innerHTML =
-      '<option value="all">全部对手</option>' +
+      `<option value="all">${escapeHtml(t('optAllOpponents'))}</option>` +
       sim.activeStrategyIds
-        .map((sid) => `<option value="${sid}">对手：${escapeHtml(strategyRegistry.get(sid).name)}</option>`)
+        .map(
+          (sid) =>
+            `<option value="${sid}">${escapeHtml(t('optOpponentPrefix', { name: stratName(strategyRegistry.get(sid)) }))}</option>`
+        )
         .join('');
-    oppFilter.value = 'all';
-    $('ind-outcome-filter').value = 'all';
+    oppFilter.value = state.indOppFilter || 'all';
+    $('ind-outcome-filter').value = state.indOutcomeFilter || 'all';
 
     renderIndividualLeaderboard(sim);
     renderIndividualTrackingBadge(sim);
     renderIndividualHistory(sim);
 
-    setResultsTab(state.resultsTab);
+    if (!preserveCharts) {
+      setResultsTab(state.resultsTab);
+    }
   }
 
   function renderLegend(container, sim, chartInstance, showEcoCounts) {
@@ -1178,10 +1350,11 @@
             suffix = `(${lb.initialCount}→${lb.finalCount})`;
           }
         }
+        const isHidden = chartInstance && chartInstance.hiddenStrategies && chartInstance.hiddenStrategies.has(sid);
         return `
-        <button type="button" class="legend-chip" data-legend-strat="${sid}">
+        <button type="button" class="legend-chip ${isHidden ? 'is-hidden' : ''}" data-legend-strat="${sid}">
           <span class="strat-dot" style="background:${s.color}; box-shadow:none; width:8px; height:8px;"></span>
-          <span>${escapeHtml(s.name)} ${suffix}</span>
+          <span>${escapeHtml(stratName(s))} ${suffix}</span>
         </button>`;
       })
       .join('');
@@ -1218,7 +1391,7 @@
     });
     $('btn-clear-pin').classList.toggle('hidden', state.pinnedMacroRound === null);
     $('ind-chart-wrap').classList.toggle('is-expanded', state.chartExpanded);
-    $('btn-chart-expand').textContent = state.chartExpanded ? '↕ 紧凑' : '↕ 展开';
+    $('btn-chart-expand').textContent = state.chartExpanded ? t('btnChartCompact') : t('btnChartExpand');
   }
 
   /* ==================== TAB 1: STRATEGY LEADERBOARD & H2H ==================== */
@@ -1230,15 +1403,15 @@
       table.innerHTML = `
         <thead>
           <tr>
-            <th>排名</th>
-            <th>人格策略</th>
-            <th>初始 → 终局</th>
-            <th>生态状态</th>
-            <th>峰值</th>
-            <th>繁衍 / 斩杀</th>
-            <th>终局均能</th>
-            <th>合作率</th>
-            <th>对局性质分布</th>
+            <th>${escapeHtml(t('thRank'))}</th>
+            <th>${escapeHtml(t('thStrategy'))}</th>
+            <th>${escapeHtml(t('thInitFinal'))}</th>
+            <th>${escapeHtml(t('thEcoStatus'))}</th>
+            <th>${escapeHtml(t('thPeak'))}</th>
+            <th>${escapeHtml(t('thBirthDeath'))}</th>
+            <th>${escapeHtml(t('thFinalEnergy'))}</th>
+            <th>${escapeHtml(t('thCoopRate'))}</th>
+            <th>${escapeHtml(t('thOutcomeDist'))}</th>
           </tr>
         </thead>
         <tbody>
@@ -1249,15 +1422,15 @@
               const barW = row.finalCount > 0 ? Math.max(4, (row.finalCount / maxFinal) * 100) : 0;
               const dom = dominantOutcomeSummary(row.outcomeCounts);
               const statusHtml = row.survived
-                ? `<span class="status-pill is-alive">存活 ${(row.finalShare * 100).toFixed(0)}%</span>`
-                : `<span class="status-pill is-dead">第 ${row.extinctMacroRound} 代灭绝</span>`;
+                ? `<span class="status-pill is-alive">${escapeHtml(t('statusAlivePct', { pct: (row.finalShare * 100).toFixed(0) }))}</span>`
+                : `<span class="status-pill is-dead">${escapeHtml(t('statusExtinctAt', { round: row.extinctMacroRound }))}</span>`;
               return `
               <tr style="opacity:${row.survived ? 1 : 0.78};">
                 <td><span class="rank-badge ${rank <= 3 ? 'rank-' + rank : ''}">${rank}</span></td>
                 <td>
                   <span class="strat-pill strat-pill-avatar" style="background:${strat.colorSoft}; color:${strat.color};">
                     ${avatarHtml(strat, { size: 22 })}
-                    <span>${escapeHtml(row.name)}</span>
+                    <span>${escapeHtml(stratName(strat))}</span>
                   </span>
                 </td>
                 <td>
@@ -1269,14 +1442,14 @@
                   </div>
                 </td>
                 <td>${statusHtml}</td>
-                <td class="mono">${row.peakCount} <span style="color:var(--muted); font-size:0.72rem;">(R${row.peakMacroRound})</span></td>
+                <td class="mono">${row.peakCount} <span style="color:var(--muted); font-size:0.72rem;">(${I18n && I18n.isEn() ? 'G' : 'R'}${row.peakMacroRound})</span></td>
                 <td class="mono"><span style="color:var(--green);">+${row.totalBirths}</span>/<span style="color:var(--red);">-${row.totalDeaths}</span></td>
-                <td class="mono" style="font-weight:700; color:${row.survived ? 'var(--accent)' : 'var(--muted)'};" title="场均得分 ${row.avgPerPlay.toFixed(2)} 分/局">${row.survived ? row.avgFinalEnergy.toFixed(1) : '0.0'}</td>
+                <td class="mono" style="font-weight:700; color:${row.survived ? 'var(--accent)' : 'var(--muted)'};" title="${escapeHtml(t('avgPerPlayTooltip', { val: row.avgPerPlay.toFixed(2) }))}">${row.survived ? row.avgFinalEnergy.toFixed(1) : '0.0'}</td>
                 <td class="mono">${formatPct(row.coopRate)}</td>
                 <td>
                   <div class="score-bar-inline">
                     ${buildOutcomeDistBarHtml(row.outcomeCounts, false)}
-                    <span style="font-size:0.73rem; color:${dom.meta.color}; font-weight:600;">${dom.meta.shortLabel} ${dom.pct.toFixed(0)}%</span>
+                    <span style="font-size:0.73rem; color:${dom.meta.color}; font-weight:600;">${escapeHtml(dom.meta.shortLabel)} ${dom.pct.toFixed(0)}%</span>
                   </div>
                 </td>
               </tr>`;
@@ -1291,14 +1464,14 @@
     table.innerHTML = `
       <thead>
         <tr>
-          <th>排名</th>
-          <th>人格策略</th>
-          <th>人数</th>
-          <th>平均总分</th>
-          <th>场均得分</th>
-          <th>队内区间 (低 ~ 高)</th>
-          <th>合作率</th>
-          <th>对局性质分布</th>
+          <th>${escapeHtml(t('thRank'))}</th>
+          <th>${escapeHtml(t('thStrategy'))}</th>
+          <th>${escapeHtml(t('thCount'))}</th>
+          <th>${escapeHtml(t('thAvgTotal'))}</th>
+          <th>${escapeHtml(t('thAvgPlay'))}</th>
+          <th>${escapeHtml(t('thRange'))}</th>
+          <th>${escapeHtml(t('thCoopRate'))}</th>
+          <th>${escapeHtml(t('thOutcomeDist'))}</th>
         </tr>
       </thead>
       <tbody>
@@ -1314,7 +1487,7 @@
               <td>
                 <span class="strat-pill strat-pill-avatar" style="background:${strat.colorSoft}; color:${strat.color};">
                   ${avatarHtml(strat, { size: 22 })}
-                  <span>${escapeHtml(row.name)}</span>
+                  <span>${escapeHtml(stratName(strat))}</span>
                 </span>
               </td>
               <td class="mono">${row.count}</td>
@@ -1332,7 +1505,7 @@
               <td>
                 <div class="score-bar-inline">
                   ${buildOutcomeDistBarHtml(row.outcomeCounts, true)}
-                  <span style="font-size:0.74rem; color:${dom.meta.color}; font-weight:600;">${dom.meta.shortLabel} ${dom.pct.toFixed(0)}%</span>
+                  <span style="font-size:0.74rem; color:${dom.meta.color}; font-weight:600;">${escapeHtml(dom.meta.shortLabel)} ${dom.pct.toFixed(0)}%</span>
                 </div>
               </td>
             </tr>`;
@@ -1359,7 +1532,7 @@
     const headerCells = orderedIds
       .map((sid) => {
         const s = strategyRegistry.get(sid);
-        return `<th><span style="color:${s.color};">${escapeHtml(s.shortName)}</span></th>`;
+        return `<th><span style="color:${s.color};">${escapeHtml(stratShort(s))}</span></th>`;
       })
       .join('');
 
@@ -1387,7 +1560,7 @@
                 <div class="matrix-cell ${isSelected ? 'selected' : ''}"
                      data-h2h-row="${rowId}" data-h2h-col="${colId}"
                      style="background:${bg};"
-                     title="点击查看 ${rowStrat.name} vs ${strategyRegistry.get(colId).name} 详细对决">
+                     title="${escapeHtml(t('h2hCellTitle', { row: stratName(rowStrat), col: stratName(strategyRegistry.get(colId)) }))}">
                   <div class="matrix-main-val">${rowAvg.toFixed(2)}</div>
                   <div class="matrix-sub-val">vs ${colAvg.toFixed(2)}</div>
                 </div>
@@ -1399,7 +1572,7 @@
           <tr>
             <th class="row-hdr">
               <span class="strat-dot" style="display:inline-block; vertical-align:middle; margin-right:5px; width:8px; height:8px; background:${rowStrat.color}; box-shadow:none;"></span>
-              ${escapeHtml(rowStrat.shortName)}
+              ${escapeHtml(stratShort(rowStrat))}
             </th>
             ${cells}
           </tr>`;
@@ -1409,7 +1582,7 @@
     table.innerHTML = `
       <thead>
         <tr>
-          <th class="row-hdr" style="color:var(--muted);">我方 \\ 对手</th>
+          <th class="row-hdr" style="color:var(--muted);">${escapeHtml(t('h2hCorner'))}</th>
           ${headerCells}
         </tr>
       </thead>
@@ -1431,7 +1604,7 @@
   function renderH2HDrilldown(sim) {
     const box = $('h2h-drilldown');
     if (!state.selectedH2H) {
-      box.innerHTML = '<p style="color:var(--muted); margin:0;">点击左侧对决矩阵中的任意格子查看详情。</p>';
+      box.innerHTML = `<p style="color:var(--muted); margin:0;">${escapeHtml(t('h2hEmptyHint'))}</p>`;
       return;
     }
 
@@ -1444,12 +1617,12 @@
       box.innerHTML = `
         <div class="dd-header">
           <div class="dd-versus">
-            <span style="color:${rowStrat.color};">${escapeHtml(rowStrat.name)}</span>
+            <span style="color:${rowStrat.color};">${escapeHtml(stratName(rowStrat))}</span>
             <span class="vs-chip">VS</span>
-            <span style="color:${colStrat.color};">${escapeHtml(colStrat.name)}</span>
+            <span style="color:${colStrat.color};">${escapeHtml(stratName(colStrat))}</span>
           </div>
         </div>
-        <p style="color:var(--muted); margin:0;">本场模拟中这两类人格没有直接交锋记录。</p>`;
+        <p style="color:var(--muted); margin:0;">${escapeHtml(t('h2hNoMatches'))}</p>`;
       return;
     }
 
@@ -1478,23 +1651,30 @@
         const pCol = sim.prisonerById.get(flip ? m.aId : m.bId);
         const sRow = flip ? m.scoreB : m.scoreA;
         const sCol = flip ? m.scoreA : m.scoreB;
-        return `<option value="${mid}" ${mid === state.selectedMatchId ? 'selected' : ''}>大回合 ${m.macroRound} · ${escapeHtml(pRow.label)} (${sRow}分) vs ${escapeHtml(pCol.label)} (${sCol}分)</option>`;
+        const optText = t(sim.isEco ? 'h2hOptionTextEco' : 'h2hOptionText', {
+          round: m.macroRound,
+          pRow: pLabel(pRow),
+          sRow,
+          pCol: pLabel(pCol),
+          sCol,
+        });
+        return `<option value="${mid}" ${mid === state.selectedMatchId ? 'selected' : ''}>${escapeHtml(optText)}</option>`;
       })
       .join('');
 
     box.innerHTML = `
       <div class="dd-header">
         <div class="dd-versus">
-          <span class="strat-pill" style="background:${rowStrat.colorSoft}; color:${rowStrat.color};">${escapeHtml(rowStrat.name)}</span>
+          <span class="strat-pill" style="background:${rowStrat.colorSoft}; color:${rowStrat.color};">${escapeHtml(stratName(rowStrat))}</span>
           <span class="vs-chip">VS</span>
-          <span class="strat-pill" style="background:${colStrat.colorSoft}; color:${colStrat.color};">${escapeHtml(colStrat.name)}</span>
+          <span class="strat-pill" style="background:${colStrat.colorSoft}; color:${colStrat.color};">${escapeHtml(stratName(colStrat))}</span>
         </div>
-        <span class="mono" style="font-size:0.78rem; color:var(--muted);">共 ${stat.matchesCount} 场 · ${stat.totalPlays} 小回合</span>
+        <span class="mono" style="font-size:0.78rem; color:var(--muted);">${escapeHtml(t('h2hMatchCount', { matches: stat.matchesCount, plays: stat.totalPlays }))}</span>
       </div>
 
       <div class="dd-stats-row">
         <div class="dd-stat">
-          <div class="dd-stat-lbl">场均得分对比</div>
+          <div class="dd-stat-lbl">${escapeHtml(t('h2hAvgCompare'))}</div>
           <div class="dd-stat-val">
             <span style="color:${rowStrat.color};">${rowAvg.toFixed(2)}</span>
             <span style="color:var(--muted); font-size:0.78rem;"> vs </span>
@@ -1502,7 +1682,7 @@
           </div>
         </div>
         <div class="dd-stat">
-          <div class="dd-stat-lbl">双方合作率</div>
+          <div class="dd-stat-lbl">${escapeHtml(t('h2hCoopCompare'))}</div>
           <div class="dd-stat-val">
             <span style="color:${rowStrat.color};">${formatPct(rowCoopRate)}</span>
             <span style="color:var(--muted); font-size:0.78rem;"> / </span>
@@ -1510,32 +1690,32 @@
           </div>
         </div>
         <div class="dd-stat">
-          <div class="dd-stat-lbl">主要对局性质</div>
-          <div class="dd-stat-val" style="color:${dom.meta.color};">${dom.meta.label} <span style="font-size:0.76rem; color:var(--muted);">${dom.pct.toFixed(0)}%</span></div>
+          <div class="dd-stat-lbl">${escapeHtml(t('h2hDominant'))}</div>
+          <div class="dd-stat-val" style="color:${dom.meta.color};">${escapeHtml(dom.meta.label)} <span style="font-size:0.76rem; color:var(--muted);">${dom.pct.toFixed(0)}%</span></div>
         </div>
       </div>
 
       <div class="dd-outcome-pills">
         <div class="dd-pill">
-          <div class="dd-pill-k">双赢 (C/C)</div>
+          <div class="dd-pill-k">${escapeHtml(t('h2hPillCC'))}</div>
           <div class="dd-pill-v" style="color:var(--green);">${ccPct.toFixed(0)}%</div>
         </div>
         <div class="dd-pill">
-          <div class="dd-pill-k">我方收割 (D/C)</div>
+          <div class="dd-pill-k">${escapeHtml(t('h2hPillDC'))}</div>
           <div class="dd-pill-v" style="color:#e879f9;">${dcPct.toFixed(0)}%</div>
         </div>
         <div class="dd-pill">
-          <div class="dd-pill-k">我方被骗 (C/D)</div>
+          <div class="dd-pill-k">${escapeHtml(t('h2hPillCD'))}</div>
           <div class="dd-pill-v" style="color:var(--red);">${cdPct.toFixed(0)}%</div>
         </div>
         <div class="dd-pill">
-          <div class="dd-pill-k">双输 (D/D)</div>
+          <div class="dd-pill-k">${escapeHtml(t('h2hPillDD'))}</div>
           <div class="dd-pill-v" style="color:var(--amber);">${ddPct.toFixed(0)}%</div>
         </div>
       </div>
 
       <div class="dd-match-picker">
-        <label for="dd-match-select">抽样逐回合复盘：</label>
+        <label for="dd-match-select">${escapeHtml(t('h2hPickerLabel'))}</label>
         <select id="dd-match-select" class="select-input">${matchOptions}</select>
       </div>
 
@@ -1621,13 +1801,13 @@
     const rank = sim.individualLeaderboard.findIndex((x) => x.id === p.id) + 1;
     const extra = sim.isEco
       ? p.alive
-        ? `存活 · 能量 ${p.energy.toFixed(1)}`
-        : `第${p.diedMacroRound}代斩杀`
-      : `${formatInt(p.score)}分`;
+        ? t('indTrackAlive', { energy: p.energy.toFixed(1) })
+        : t('indTrackDied', { round: p.diedMacroRound })
+      : t('indTrackScore', { score: formatInt(p.score) });
     badge.innerHTML = `
       <span class="strat-dot" style="background:${p.color}; box-shadow:none; width:7px; height:7px;"></span>
-      <span style="color:${p.color};">${escapeHtml(p.label)}</span>
-      <span style="color:var(--muted); font-weight:500;">#${rank} · ${extra}</span>
+      <span style="color:${p.color};">${escapeHtml(pLabel(p))}</span>
+      <span style="color:var(--muted); font-weight:500;">#${rank} · ${escapeHtml(extra)}</span>
     `;
   }
 
@@ -1643,11 +1823,11 @@
         <thead>
           <tr>
             <th>#</th>
-            <th>囚徒</th>
-            <th>状态</th>
-            <th>能量</th>
-            <th>繁衍</th>
-            <th>战局</th>
+            <th>${escapeHtml(t('thPrisoner'))}</th>
+            <th>${escapeHtml(t('thStatus'))}</th>
+            <th>${escapeHtml(t('thEnergy'))}</th>
+            <th>${escapeHtml(t('thRepro'))}</th>
+            <th>${escapeHtml(t('thMatches'))}</th>
           </tr>
         </thead>
         <tbody>
@@ -1657,12 +1837,12 @@
               const strat = strategyRegistry.get(p.strategyId);
               const isSel = state.selectedPrisonerId === p.id;
               const statusBadge = p.alive
-                ? `<span class="status-pill is-alive">存活</span>`
-                : `<span class="status-pill is-dead">R${p.diedMacroRound}灭</span>`;
+                ? `<span class="status-pill is-alive">${escapeHtml(t('statusAliveShort'))}</span>`
+                : `<span class="status-pill is-dead">${escapeHtml(t('statusDiedShort', { round: p.diedMacroRound }))}</span>`;
               return `
-              <tr class="clickable-row ${isSel ? 'is-selected-row' : ''}" data-select-prisoner="${p.id}" style="opacity:${p.alive ? 1 : 0.72};" title="点击查看 ${escapeHtml(p.label)} 的能量走势与战绩历史（累计 ${formatInt(p.score)} 分）">
+              <tr class="clickable-row ${isSel ? 'is-selected-row' : ''}" data-select-prisoner="${p.id}" style="opacity:${p.alive ? 1 : 0.72};" title="${escapeHtml(t('indRowTitleEco', { label: pLabel(p), score: formatInt(p.score) }))}">
                 <td><span class="rank-badge ${globalRank <= 3 ? 'rank-' + globalRank : ''}">${globalRank}</span></td>
-                <td style="font-weight:700; color:${strat.color}; white-space:nowrap;">${escapeHtml(p.label)}</td>
+                <td style="font-weight:700; color:${strat.color}; white-space:nowrap;">${escapeHtml(pLabel(p))}</td>
                 <td>${statusBadge}</td>
                 <td class="mono" style="font-weight:700; color:${p.alive ? 'var(--accent)' : 'var(--red)'};">${p.alive ? p.energy.toFixed(0) : '0'}</td>
                 <td class="mono" style="color:${p.offspringCount > 0 ? 'var(--green)' : 'var(--muted)'};">${p.offspringCount}</td>
@@ -1676,11 +1856,11 @@
         <thead>
           <tr>
             <th>#</th>
-            <th>囚徒</th>
-            <th>总分</th>
-            <th>场均</th>
-            <th>合作率</th>
-            <th>战局性质分布</th>
+            <th>${escapeHtml(t('thPrisoner'))}</th>
+            <th>${escapeHtml(t('thTotalScore'))}</th>
+            <th>${escapeHtml(t('thAvgShort'))}</th>
+            <th>${escapeHtml(t('thCoopRate'))}</th>
+            <th>${escapeHtml(t('thMatchDist'))}</th>
           </tr>
         </thead>
         <tbody>
@@ -1690,9 +1870,9 @@
               const strat = strategyRegistry.get(p.strategyId);
               const isSel = state.selectedPrisonerId === p.id;
               return `
-              <tr class="clickable-row ${isSel ? 'is-selected-row' : ''}" data-select-prisoner="${p.id}" title="点击查看 ${escapeHtml(p.label)} 的走势曲线与战绩历史">
+              <tr class="clickable-row ${isSel ? 'is-selected-row' : ''}" data-select-prisoner="${p.id}" title="${escapeHtml(t('indRowTitleTourney', { label: pLabel(p) }))}">
                 <td><span class="rank-badge ${globalRank <= 3 ? 'rank-' + globalRank : ''}">${globalRank}</span></td>
-                <td style="font-weight:700; color:${strat.color};">${escapeHtml(p.label)}</td>
+                <td style="font-weight:700; color:${strat.color};">${escapeHtml(pLabel(p))}</td>
                 <td class="mono" style="font-weight:700;">${formatInt(p.score)}</td>
                 <td class="mono" style="color:var(--accent); font-weight:700;">${p.avgPerPlay.toFixed(2)}</td>
                 <td class="mono">${formatPct(p.coopRate)}</td>
@@ -1738,7 +1918,7 @@
       botDots += `<span class="mdot ${cBot}"></span>`;
     }
     return `
-      <div class="mini-dots-wrap" title="上排为我方出招，下排为对手出招（绿=共赢 红=背叛收割 橙=互相背叛 灰=被骗）">
+      <div class="mini-dots-wrap" title="${escapeHtml(t('miniDotsTitle'))}">
         <div class="mini-dots-row">${topDots}</div>
         <div class="mini-dots-row">${botDots}</div>
       </div>`;
@@ -1763,7 +1943,8 @@
     const outcomeChipsHtml = MATCH_OUTCOME_ORDER.filter((k) => (p.outcomeCounts[k] || 0) > 0)
       .map((k) => {
         const meta = MATCH_OUTCOMES[k];
-        return `<span class="ind-outcome-count" style="background:${meta.bgSoft}; color:${meta.color};">${meta.shortLabel} ${p.outcomeCounts[k]}</span>`;
+        const sLbl = I18n ? I18n.getOutcomeShortLabel(k) : meta.shortLabel;
+        return `<span class="ind-outcome-count" style="background:${meta.bgSoft}; color:${meta.color};">${escapeHtml(sLbl)} ${p.outcomeCounts[k]}</span>`;
       })
       .join('');
 
@@ -1773,9 +1954,18 @@
         const isPinned = state.pinnedMacroRound === entry.macroRound;
         const color = entry.isBye ? '#475569' : MATCH_OUTCOMES[entry.outcomeType].color;
         const opp = entry.isBye ? null : sim.prisonerById.get(entry.opponentId);
+        const prefix = sim.isEco
+          ? t('roundPrefixEco', { round: entry.macroRound })
+          : t('roundPrefixTourney', { round: entry.macroRound });
         const title = entry.isBye
-          ? `大回合 ${entry.macroRound} · 轮空`
-          : `大回合 ${entry.macroRound} vs ${opp.label} · ${entry.outcomeLabel} (${entry.myScore}:${entry.oppScore})`;
+          ? t('ribbonByeTitle', { prefix })
+          : t('ribbonMatchTitle', {
+              prefix,
+              opp: pLabel(opp),
+              outcome: I18n ? I18n.getOutcomeLabel(entry.outcomeType, entry.isExtremeOutcome) : entry.outcomeLabel,
+              s1: entry.myScore,
+              s2: entry.oppScore,
+            });
         return `<button type="button" class="ribbon-seg ${isPinned ? 'is-pinned' : ''}" data-ribbon-round="${entry.macroRound}" style="background:${color};" title="${escapeHtml(title)}"></button>`;
       })
       .join('');
@@ -1783,10 +1973,12 @@
     const ecoProfileExtra = sim.isEco
       ? (() => {
           const parent = p.parentId ? sim.prisonerById.get(p.parentId) : null;
-          const originTag = parent ? `第${p.generation}代 · 源自 ${parent.label}` : '创始代';
+          const originTag = parent
+            ? t('originChild', { gen: p.generation, parent: pLabel(parent) })
+            : t('originFounder');
           const lifeTag = p.alive
-            ? `<span class="status-pill is-alive">存活至终局</span>`
-            : `<span class="status-pill is-dead">第 ${p.diedMacroRound} 代斩杀</span>`;
+            ? `<span class="status-pill is-alive">${escapeHtml(t('lifeSurvived'))}</span>`
+            : `<span class="status-pill is-dead">${escapeHtml(t('lifeDied', { round: p.diedMacroRound }))}</span>`;
           return `
             ${lifeTag}
             <span class="status-pill is-repro">${escapeHtml(originTag)}</span>
@@ -1796,23 +1988,23 @@
 
     const ecoStatsHtml = sim.isEco
       ? `
-          <div class="ind-stat-chip"><span>能量</span><span style="color:${p.alive ? 'var(--accent)' : 'var(--red)'};">${p.alive ? p.energy.toFixed(1) : '0.0'}</span></div>
-          <div class="ind-stat-chip"><span>繁衍</span><span style="color:var(--green);">${p.offspringCount}次</span></div>
-          <div class="ind-stat-chip"><span>总分</span><span>${formatInt(p.score)}</span></div>
-          <div class="ind-stat-chip"><span>合作率</span><span style="color:var(--green);">${formatPct(coopRate)}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statEnergy'))}</span><span style="color:${p.alive ? 'var(--accent)' : 'var(--red)'};">${p.alive ? p.energy.toFixed(1) : '0.0'}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statRepro'))}</span><span style="color:var(--green);">${escapeHtml(t('statReproTimes', { n: p.offspringCount }))}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statTotalScore'))}</span><span>${formatInt(p.score)}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statCoop'))}</span><span style="color:var(--green);">${formatPct(coopRate)}</span></div>
         `
       : `
-          <div class="ind-stat-chip"><span>总分</span><span>${formatInt(p.score)}</span></div>
-          <div class="ind-stat-chip"><span>场均</span><span style="color:var(--accent);">${avgPerPlay.toFixed(2)}</span></div>
-          <div class="ind-stat-chip"><span>合作率</span><span style="color:var(--green);">${formatPct(coopRate)}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statTotalScore'))}</span><span>${formatInt(p.score)}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statAvg'))}</span><span style="color:var(--accent);">${avgPerPlay.toFixed(2)}</span></div>
+          <div class="ind-stat-chip"><span>${escapeHtml(t('statCoop'))}</span><span style="color:var(--green);">${formatPct(coopRate)}</span></div>
         `;
 
     profileEl.innerHTML = `
       <div class="ind-profile-top">
         <div class="ind-profile-main">
           <span class="rank-badge ${rank <= 3 ? 'rank-' + rank : ''}">#${rank}</span>
-          <span class="ind-profile-name" style="color:${strat.color};">${escapeHtml(p.label)}</span>
-          <span class="strat-pill" style="background:${strat.colorSoft}; color:${strat.color};">${escapeHtml(strat.name)}</span>
+          <span class="ind-profile-name" style="color:${strat.color};">${escapeHtml(pLabel(p))}</span>
+          <span class="strat-pill" style="background:${strat.colorSoft}; color:${strat.color};">${escapeHtml(stratName(strat))}</span>
           ${ecoProfileExtra}
           <div class="ind-outcome-summary">${outcomeChipsHtml}</div>
         </div>
@@ -1823,7 +2015,7 @@
       </div>
 
       <div class="career-ribbon-wrap">
-        <span class="career-ribbon-label">生涯色带 (${p.matchHistory.length}${sim.isEco ? '代' : '轮'})</span>
+        <span class="career-ribbon-label">${escapeHtml(t('careerRibbonLabel', { count: p.matchHistory.length, unit: sim.isEco ? t('unitGen') : t('unitRound') }))}</span>
         <div class="career-ribbon">${ribbonSegsHtml}</div>
       </div>
     `;
@@ -1862,10 +2054,10 @@
     const allExpanded =
       nonByeEntries.length > 0 &&
       nonByeEntries.every((e) => state.expandedMacroRounds.has(e.macroRound));
-    $('btn-toggle-expand-all').textContent = allExpanded ? '收起全部' : '展开全部';
+    $('btn-toggle-expand-all').textContent = allExpanded ? t('btnCollapseAll') : t('btnExpandAll');
 
     if (entries.length === 0) {
-      listEl.innerHTML = '<div class="ind-empty-state">当前筛选条件下没有对应的对局记录。</div>';
+      listEl.innerHTML = `<div class="ind-empty-state">${escapeHtml(t('indEmptyState'))}</div>`;
       return;
     }
 
@@ -1873,16 +2065,17 @@
       .map((entry) => {
         const isPinned = state.pinnedMacroRound === entry.macroRound;
         if (entry.isBye) {
-          const byeText = entry.isIsolated
-            ? '孤立无援（无对手可匹配，持续扣除代谢能量）'
-            : '本轮轮空（未配对）';
+          const byeText = entry.isIsolated ? t('byeIsolated') : t('byeNormal');
           const byeRight = sim.isEco
-            ? `能量 ${entry.energyAfter.toFixed(1)}${entry.diedAfter ? ' · ☠斩杀' : ''}`
-            : `累计 ${formatInt(entry.cumulativeScoreAfter)}`;
+            ? t('byeRightEco', {
+                energy: entry.energyAfter.toFixed(1),
+                died: entry.diedAfter ? t('byeDiedSuffix') : '',
+              })
+            : t('byeRightTourney', { score: formatInt(entry.cumulativeScoreAfter) });
           return `
             <div class="ind-bye-card ${isPinned ? 'is-pinned-card' : ''}" data-macro-round="${entry.macroRound}">
-              <span><span class="macro-badge">R${String(entry.macroRound).padStart(2, '0')}</span> ${byeText}</span>
-              <span class="mono">${byeRight}</span>
+              <span><span class="macro-badge">${sim.isEco && I18n && I18n.isEn() ? 'G' : 'R'}${String(entry.macroRound).padStart(2, '0')}</span> ${escapeHtml(byeText)}</span>
+              <span class="mono">${escapeHtml(byeRight)}</span>
             </div>`;
         }
 
@@ -1890,6 +2083,7 @@
         const opp = sim.prisonerById.get(entry.opponentId);
         const oppStrat = strategyRegistry.get(opp.strategyId);
         const meta = MATCH_OUTCOMES[entry.outcomeType];
+        const outLabel = I18n ? I18n.getOutcomeLabel(entry.outcomeType, entry.isExtremeOutcome) : entry.outcomeLabel;
         const flip = match.aId !== p.id;
         const isExpanded = state.expandedMacroRounds.has(entry.macroRound);
 
@@ -1906,14 +2100,14 @@
           : '';
 
         const ecoRowBadges = sim.isEco
-          ? `${entry.reproducedCount > 0 ? `<span class="status-pill is-repro">✦ 繁衍+${entry.reproducedCount}</span>` : ''}${entry.diedAfter ? `<span class="status-pill is-dead">☠ 斩杀</span>` : ''}`
+          ? `${entry.reproducedCount > 0 ? `<span class="status-pill is-repro">${escapeHtml(t('ecoBadgeRepro', { n: entry.reproducedCount }))}</span>` : ''}${entry.diedAfter ? `<span class="status-pill is-dead">${escapeHtml(t('ecoBadgeDied'))}</span>` : ''}`
           : '';
 
         const rightEndHtml = sim.isEco
-          ? `<span style="color:${entry.energyDelta >= 0 ? 'var(--green)' : 'var(--red)'}; font-weight:700;">${formatSigned(entry.energyDelta)}能</span>
-             <span style="color:var(--muted); min-width:56px; text-align:right;">余 ${entry.energyAfter.toFixed(0)}</span>`
-          : `<span class="row-avg-tag">均${entry.myAvg.toFixed(1)}</span>
-             <span style="color:var(--muted); min-width:56px; text-align:right;">累计 ${formatInt(entry.cumulativeScoreAfter)}</span>`;
+          ? `<span style="color:${entry.energyDelta >= 0 ? 'var(--green)' : 'var(--red)'}; font-weight:700;">${escapeHtml(t('rowDeltaEnergy', { delta: formatSigned(entry.energyDelta) }))}</span>
+             <span style="color:var(--muted); min-width:56px; text-align:right;">${escapeHtml(t('rowRemainEnergy', { energy: entry.energyAfter.toFixed(0) }))}</span>`
+          : `<span class="row-avg-tag">${escapeHtml(t('rowAvgShort', { avg: entry.myAvg.toFixed(1) }))}</span>
+             <span style="color:var(--muted); min-width:56px; text-align:right;">${escapeHtml(t('rowCumScore', { score: formatInt(entry.cumulativeScoreAfter) }))}</span>`;
 
         return `
           <div class="ind-match-row ${isPinned ? 'is-pinned-card' : ''} ${isExpanded ? 'is-expanded' : ''}"
@@ -1921,14 +2115,14 @@
                style="--row-accent:${meta.color};">
             <div class="ind-row-summary" data-toggle-round="${entry.macroRound}">
               <div class="ind-row-left">
-                <span class="macro-badge">第${entry.macroRound}${sim.isEco ? '代' : '轮'}</span>
+                <span class="macro-badge">${escapeHtml(sim.isEco ? t('roundBadgeEco', { round: entry.macroRound }) : t('roundBadgeTourney', { round: entry.macroRound }))}</span>
                 <button type="button" class="opp-jump-btn" data-jump-prisoner="${opp.id}"
                         style="background:${oppStrat.colorSoft}; color:${oppStrat.color};"
-                        title="点击切换到 ${escapeHtml(opp.label)} 的个人数据">
+                        title="${escapeHtml(t('oppJumpTitle', { label: pLabel(opp) }))}">
                   <span class="strat-dot" style="background:${oppStrat.color}; box-shadow:none; width:6px; height:6px;"></span>
-                  ${escapeHtml(opp.label)}
+                  ${escapeHtml(pLabel(opp))}
                 </button>
-                <span class="outcome-pill" style="background:${meta.bgSoft}; color:${meta.color};">${escapeHtml(entry.outcomeLabel)}</span>
+                <span class="outcome-pill" style="background:${meta.bgSoft}; color:${meta.color};">${escapeHtml(outLabel)}</span>
                 ${miniDotsHtml}
                 ${ecoRowBadges}
               </div>
@@ -2008,10 +2202,15 @@
         const mBot = flip ? r.moveA : r.moveB;
         const pts = flip ? r.ptsB : r.ptsA;
         return `
-        <div class="move-tile ${tileClass(mTop, mBot)}" title="第${r.subRound}小回合: ${escapeHtml(
-          pTop.label
-        )} 选择${mTop === 'C' ? '合作' : '背叛'}，得 ${pts} 分">
-          <span>${mTop === MOVE.COOPERATE ? '合' : '背'}</span>
+        <div class="move-tile ${tileClass(mTop, mBot)}" title="${escapeHtml(
+          t('moveTileTitle', {
+            sub: r.subRound,
+            label: pLabel(pTop),
+            move: mTop === 'C' ? t('moveFullC') : t('moveFullD'),
+            pts,
+          })
+        )}">
+          <span>${mTop === MOVE.COOPERATE ? t('moveShortC') : t('moveShortD')}</span>
           <span class="tile-pts">+${pts}</span>
         </div>`;
       })
@@ -2023,10 +2222,15 @@
         const mBot = flip ? r.moveA : r.moveB;
         const pts = flip ? r.ptsA : r.ptsB;
         return `
-        <div class="move-tile ${tileClass(mBot, mTop)}" title="第${r.subRound}小回合: ${escapeHtml(
-          pBot.label
-        )} 选择${mBot === 'C' ? '合作' : '背叛'}，得 ${pts} 分">
-          <span>${mBot === MOVE.COOPERATE ? '合' : '背'}</span>
+        <div class="move-tile ${tileClass(mBot, mTop)}" title="${escapeHtml(
+          t('moveTileTitle', {
+            sub: r.subRound,
+            label: pLabel(pBot),
+            move: mBot === 'C' ? t('moveFullC') : t('moveFullD'),
+            pts,
+          })
+        )}">
+          <span>${mBot === MOVE.COOPERATE ? t('moveShortC') : t('moveShortD')}</span>
           <span class="tile-pts">+${pts}</span>
         </div>`;
       })
@@ -2034,19 +2238,19 @@
 
     return `
       <div class="move-strip-grid" style="grid-template-columns: auto repeat(${cols}, 36px);">
-        <div class="strip-row-label" style="color:var(--muted); font-size:0.7rem;">小回合</div>
+        <div class="strip-row-label" style="color:var(--muted); font-size:0.7rem;">${escapeHtml(t('moveStripHeader'))}</div>
         ${hdrs}
 
         <div class="strip-row-label">
           <span class="strat-dot" style="background:${pTop.color}; box-shadow:none; width:7px; height:7px;"></span>
-          <span>${escapeHtml(pTop.label)}</span>
+          <span>${escapeHtml(pLabel(pTop))}</span>
           <span class="mono" style="color:${pTop.color};">(${sTop})</span>
         </div>
         ${topTiles}
 
         <div class="strip-row-label">
           <span class="strat-dot" style="background:${pBot.color}; box-shadow:none; width:7px; height:7px;"></span>
-          <span>${escapeHtml(pBot.label)}</span>
+          <span>${escapeHtml(pLabel(pBot))}</span>
           <span class="mono" style="color:${pBot.color};">(${sBot})</span>
         </div>
         ${botTiles}
@@ -2071,7 +2275,58 @@
   }
 
   /* ==================== EVENT WIRING ==================== */
+  function handleLanguageChanged() {
+    syncConfigUI();
+
+    if (state.sim) {
+      const rerenderSimViews = () => {
+        renderResultsView(state.sim, { preserveCharts: true });
+        renderSavedMatchBar();
+        renderCommentaryCard();
+        if (arena) {
+          arena.render();
+          const curFrame = state.sim.frames[arena.frameIndex];
+          if (curFrame) handleArenaFrame(arena.frameIndex, curFrame);
+          handleArenaStateChange({
+            isPlaying: arena.isPlaying,
+            speed: arena.speed,
+            frameIndex: arena.frameIndex,
+          });
+        }
+      };
+      if (state.activeReplaySnapshot && MatchStore) {
+        MatchStore.withReplayOverlay(rerenderSimViews);
+      } else {
+        rerenderSimViews();
+      }
+    }
+
+    // Refresh any open modals
+    const createModal = $('create-persona-modal');
+    if (createModal && !createModal.classList.contains('hidden')) {
+      renderCreateModalOfflineBanner(state.apiStatus);
+      if (state.compiledDraft && !$('create-step-preview').classList.contains('hidden')) {
+        renderCompiledPreview(state.compiledDraft);
+      }
+    }
+    const inspectModal = $('inspect-persona-modal');
+    if (inspectModal && !inspectModal.classList.contains('hidden') && state.inspectedStrategyId) {
+      openInspectPersonaModal(state.inspectedStrategyId);
+    }
+    const histModal = $('match-history-modal');
+    if (histModal && !histModal.classList.contains('hidden')) {
+      refreshMatchHistory();
+    }
+  }
+
   function init() {
+    if (I18n) {
+      I18n.applyDomTranslations();
+      I18n.onChange(handleLanguageChanged);
+      document.querySelectorAll('[data-lang-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => I18n.setLang(btn.dataset.langBtn));
+      });
+    }
     if (MatchStore) {
       MatchStore.configureReplayScope(() => state.stage !== 'config');
     }
@@ -2100,7 +2355,7 @@
       $('advanced-rules-body').classList.toggle('hidden', !state.advancedOpen);
       $('advanced-drawer').classList.toggle('is-open', state.advancedOpen);
       $('btn-toggle-advanced').setAttribute('aria-expanded', state.advancedOpen ? 'true' : 'false');
-      $('advanced-chevron').textContent = state.advancedOpen ? '收起 ▴' : '展开 ▾';
+      $('advanced-chevron').textContent = state.advancedOpen ? t('chevronCollapse') : t('chevronExpand');
     });
 
     // Two Core Gameplays Switcher (Eco-Evolution vs Tournament)
@@ -2165,14 +2420,18 @@
     $('btn-back-to-edit').addEventListener('click', () => setCreateModalStep('edit'));
     $('btn-publish-persona').addEventListener('click', handlePublishPersona);
 
-    const exampleNames = new Set(Object.values(PROMPT_EXAMPLES).map((item) => item.name));
+    const allExampleNames = new Set([
+      ...Object.values(PROMPT_EXAMPLES.zh).map((item) => item.name),
+      ...Object.values(PROMPT_EXAMPLES.en).map((item) => item.name),
+    ]);
     document.querySelectorAll('.example-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
-        const ex = PROMPT_EXAMPLES[chip.dataset.example];
+        const lang = I18n ? I18n.getLang() : 'zh';
+        const ex = (PROMPT_EXAMPLES[lang] || PROMPT_EXAMPLES.zh)[chip.dataset.example];
         if (!ex) return;
         const nameInput = $('input-persona-name');
         const currentName = nameInput.value.trim();
-        if (!currentName || exampleNames.has(currentName)) {
+        if (!currentName || allExampleNames.has(currentName)) {
           nameInput.value = ex.name;
         }
         $('input-persona-prompt').value = ex.prompt;
@@ -2465,7 +2724,7 @@
       return `
         <li class="compiled-rule-item">
           <span class="rule-idx">${i + 1}</span>
-          <span class="rule-text">${escapeHtml(r.label || `规则 ${i + 1}`)}</span>
+          <span class="rule-text">${escapeHtml(r.label || t('ruleFallbackLabel', { n: i + 1 }))}</span>
           <span class="rule-act-badge ${actCls}">${escapeHtml(actLabel)}</span>
         </li>`;
     });
@@ -2474,8 +2733,8 @@
     const defCls = defAct.type === 'C' ? 'act-c' : defAct.type === 'D' ? 'act-d' : 'act-mix';
     items.push(`
       <li class="compiled-rule-item is-default">
-        <span class="rule-idx">兜底</span>
-        <span class="rule-text">以上条件均未命中时的默认出招</span>
+        <span class="rule-idx">${escapeHtml(t('ruleDefaultIdx'))}</span>
+        <span class="rule-text">${escapeHtml(t('ruleDefaultDesc'))}</span>
         <span class="rule-act-badge ${defCls}">${escapeHtml(formatActionLabel(defAct))}</span>
       </li>`);
     return items.join('');
@@ -2484,7 +2743,7 @@
   function formatMoveSeqHtml(seq) {
     return String(seq || '')
       .split('')
-      .map((ch) => `<span class="move-pip ${ch === 'C' ? 'pip-c' : 'pip-d'}" title="${ch === 'C' ? '合作' : '背叛'}">${ch === 'C' ? '合' : '背'}</span>`)
+      .map((ch) => `<span class="move-pip ${ch === 'C' ? 'pip-c' : 'pip-d'}" title="${escapeHtml(ch === 'C' ? t('moveFullC') : t('moveFullD'))}">${escapeHtml(ch === 'C' ? t('moveShortC') : t('moveShortD'))}</span>`)
       .join('');
   }
 
@@ -2506,28 +2765,31 @@
     setCreateModalError('');
   }
 
-  async function openCreatePersonaModal() {
-    $('create-persona-modal').classList.remove('hidden');
-    setCreateModalStep('edit');
-
-    const status = await checkApiHealth();
+  function renderCreateModalOfflineBanner(status) {
     const banner = $('create-modal-offline-banner');
+    if (!banner) return;
     $('create-invite-row').classList.toggle('hidden', !status.inviteRequired);
 
     if (!status.online) {
-      banner.innerHTML =
-        '当前为纯静态预览模式，未连接到自定义人格后端（<code>/prisoner/api</code>）。部署或通过 Docker Compose 启动 <code>prisoner_api</code> 并配置 <code>GEMINI_API_KEY</code> 后即可实时编译并发布人格。';
+      banner.innerHTML = t('offlineBannerNoApi');
       banner.classList.remove('hidden');
       $('btn-compile-persona').disabled = true;
     } else if (!status.geminiConfigured) {
-      banner.innerHTML =
-        '后端已在线，但尚未在 <code>.env</code> 中配置 <code>GEMINI_API_KEY</code>（可在 Google AI Studio 免费申请）。配置后重启容器即可启用实时编译。';
+      banner.innerHTML = t('offlineBannerNoKey');
       banner.classList.remove('hidden');
       $('btn-compile-persona').disabled = true;
     } else {
       banner.classList.add('hidden');
       $('btn-compile-persona').disabled = false;
     }
+  }
+
+  async function openCreatePersonaModal() {
+    $('create-persona-modal').classList.remove('hidden');
+    setCreateModalStep('edit');
+
+    const status = await checkApiHealth();
+    renderCreateModalOfflineBanner(status);
 
     // Restore last used author nickname for convenience
     try {
@@ -2550,17 +2812,17 @@
     const inviteCode = $('input-persona-invite').value.trim();
 
     if (!author) {
-      setCreateModalError('请先填写你的昵称。');
+      setCreateModalError(t('errAuthorRequired'));
       $('input-persona-author').focus();
       return;
     }
     if (!name) {
-      setCreateModalError('请给你的囚徒人格起一个名字。');
+      setCreateModalError(t('errNameRequired'));
       $('input-persona-name').focus();
       return;
     }
     if (prompt.length < 4) {
-      setCreateModalError('请用至少几个字描述这个人格的决策逻辑。');
+      setCreateModalError(t('errPromptShort'));
       $('input-persona-prompt').focus();
       return;
     }
@@ -2571,9 +2833,8 @@
 
     setCreateModalError('');
     const btn = $('btn-compile-persona');
-    const origText = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '⏳ Gemini 正在编译并试跑体检...';
+    btn.textContent = t('btnCompiling');
 
     try {
       const resp = await fetch(`${API_BASE}/personas/compile`, {
@@ -2584,11 +2845,12 @@
           name,
           prompt,
           inviteCode: inviteCode || null,
+          lang: I18n ? I18n.getLang() : 'zh',
         }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        throw new Error(data.detail || `编译失败（HTTP ${resp.status}）`);
+        throw new Error(data.detail || t('errCompileFailed', { status: resp.status }));
       }
 
       state.compiledDraft = {
@@ -2603,10 +2865,10 @@
       renderCompiledPreview(state.compiledDraft);
       setCreateModalStep('preview');
     } catch (err) {
-      setCreateModalError(err.message || '编译失败，请稍后重试。');
+      setCreateModalError(err.message || t('errCompileGeneric'));
     } finally {
       btn.disabled = false;
-      btn.textContent = origText;
+      btn.textContent = t('btnCompile');
     }
   }
 
@@ -2621,8 +2883,8 @@
         { size: 42 }
       );
     }
-    $('preview-persona-title').textContent = `${draft.name}（by ${draft.author}）`;
-    $('preview-persona-tag').textContent = bp.tag || '社区自创';
+    $('preview-persona-title').textContent = t('previewTitleFormat', { name: draft.name, author: draft.author });
+    $('preview-persona-tag').textContent = bp.tag || t('filterCustom');
     $('preview-persona-summary').textContent = bp.summary || draft.prompt;
 
     const warnEl = $('preview-warnings');
@@ -2641,25 +2903,28 @@
       return `
         <div class="probe-chip">
           <span class="probe-label">${escapeHtml(label)}</span>
-          <span class="probe-val ${isC ? 'is-c' : 'is-d'}">${isC ? '合作 (C)' : '背叛 (D)'}</span>
+          <span class="probe-val ${isC ? 'is-c' : 'is-d'}">${escapeHtml(isC ? t('actC') : t('actD'))}</span>
         </div>`;
     };
 
     $('preview-probes-strip').innerHTML = [
-      probeBadge('陌生首手', aud.firstMove),
-      probeBadge('跨轮再遇背叛者', aud.rematchAfterBetrayal),
-      probeBadge('残血(15能量)首手', aud.lowEnergyMove),
+      probeBadge(t('probeFirstMove'), aud.firstMove),
+      probeBadge(t('probeRematch'), aud.rematchAfterBetrayal),
+      probeBadge(t('probeLowEnergy'), aud.lowEnergyMove),
     ].join('');
 
     $('preview-audition-table').innerHTML = (aud.matches || [])
-      .map(
-        (m) => `
+      .map((m) => {
+        const oppName = I18n
+          ? I18n.getStrategyNameById(m.opponentId, m.opponentName)
+          : m.opponentName;
+        return `
       <div class="audition-row">
-        <div class="audition-opp">vs ${escapeHtml(m.opponentName)}</div>
+        <div class="audition-opp">vs ${escapeHtml(oppName)}</div>
         <div class="audition-moves">${formatMoveSeqHtml(m.myMoves)}</div>
         <div class="audition-score mono">${m.myAvg.toFixed(1)} <span style="color:var(--muted);">/ ${m.oppAvg.toFixed(1)}</span></div>
-      </div>`
-      )
+      </div>`;
+      })
       .join('');
   }
 
@@ -2668,9 +2933,8 @@
     if (!draft) return;
 
     const btn = $('btn-publish-persona');
-    const origText = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '⏳ 正在发布...';
+    btn.textContent = t('btnPublishing');
     setCreateModalError('');
 
     try {
@@ -2687,7 +2951,7 @@
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        throw new Error(data.detail || `发布失败（HTTP ${resp.status}）`);
+        throw new Error(data.detail || t('errPublishFailed', { status: resp.status }));
       }
 
       const personaRecord = data.persona;
@@ -2707,24 +2971,26 @@
         renderLibrary();
       }
     } catch (err) {
-      setCreateModalError(err.message || '发布失败，请重试。');
+      setCreateModalError(err.message || t('errPublishGeneric'));
     } finally {
       btn.disabled = false;
-      btn.textContent = origText;
+      btn.textContent = t('btnPublish');
     }
   }
 
   function openInspectPersonaModal(strategyId) {
     const s = strategyRegistry.get(strategyId);
     if (!s) return;
-    $('inspect-modal-title').textContent = s.name;
-    $('inspect-modal-meta').textContent = `by ${s.author || '匿名'} · ${s.tag || '社区自创'}`;
+    state.inspectedStrategyId = strategyId;
+    $('inspect-modal-title').textContent = stratName(s);
+    $('inspect-modal-meta').textContent = `${t('badgeCustomBy', { author: s.author || t('anonymous') })} · ${stratTag(s) || t('filterCustom')}`;
     $('inspect-persona-prompt').textContent = s.prompt || s.description || '';
     $('inspect-rules-list').innerHTML = renderCompiledRulesHtml(s.blueprint || {});
     $('inspect-persona-modal').classList.remove('hidden');
   }
 
   function closeInspectPersonaModal() {
+    state.inspectedStrategyId = null;
     $('inspect-persona-modal').classList.add('hidden');
   }
 
@@ -2752,7 +3018,7 @@
     el.className = `match-notice is-${type}`;
     el.innerHTML = `
       <span class="match-notice-text">${escapeHtml(message)}</span>
-      <button type="button" class="match-notice-close" aria-label="关闭提示">✕</button>
+      <button type="button" class="match-notice-close" aria-label="${escapeHtml(t('closeNoticeAria'))}">✕</button>
     `;
     const closeBtn = el.querySelector('.match-notice-close');
     if (closeBtn) closeBtn.addEventListener('click', hideMatchNotice);
@@ -2769,7 +3035,7 @@
     if (!state.currentSavedMatchId) {
       bar.classList.add('hidden');
       bar.innerHTML = '';
-      saveBtn.textContent = '🔗 保存并分享本局';
+      saveBtn.textContent = t('btnSaveShare');
       saveBtn.classList.remove('btn-share-saved');
       saveBtn.disabled = !state.sim || state.isSavingMatch;
       return;
@@ -2778,15 +3044,15 @@
     const matchId = state.currentSavedMatchId;
     const shareUrl = MatchStore.buildShareUrl(matchId);
     const snapTag = state.activeReplaySnapshot
-      ? '<span class="match-snapshot-badge" title="使用历史快照规则确定性复现，不影响当前人格库">快照回放</span>'
+      ? `<span class="match-snapshot-badge" title="${escapeHtml(t('snapshotBadgeTitle'))}">${escapeHtml(t('snapshotBadge'))}</span>`
       : '';
 
     bar.innerHTML = `
-      <span class="match-id-badge">对局 ID: ${escapeHtml(matchId)}</span>
+      <span class="match-id-badge">${escapeHtml(t('savedMatchIdBadge', { id: matchId }))}</span>
       ${snapTag}
-      <button type="button" id="btn-copy-share-url" class="match-share-url-btn" title="点击复制分享链接">
+      <button type="button" id="btn-copy-share-url" class="match-share-url-btn" title="${escapeHtml(t('copyUrlTitle'))}">
         <span>${escapeHtml(shareUrl)}</span>
-        <span class="match-share-copy-hint">复制</span>
+        <span class="match-share-copy-hint">${escapeHtml(t('copyHint'))}</span>
       </button>
     `;
     bar.classList.remove('hidden');
@@ -2796,14 +3062,14 @@
       copyBtn.addEventListener('click', async () => {
         const copied = await MatchStore.copyToClipboard(shareUrl);
         showMatchNotice(
-          copied ? `已复制对局链接（ID: ${matchId}）` : `分享链接：${shareUrl}`,
+          copied ? t('noticeCopiedId', { id: matchId }) : t('noticeShareUrl', { url: shareUrl }),
           'success',
           3500
         );
       });
     }
 
-    saveBtn.textContent = '✓ 已保存 · 复制链接';
+    saveBtn.textContent = t('btnSavedCopy');
     saveBtn.classList.add('btn-share-saved');
     saveBtn.disabled = false;
   }
@@ -2817,8 +3083,8 @@
       const copied = await MatchStore.copyToClipboard(shareUrl);
       showMatchNotice(
         copied
-          ? `已复制分享链接（对局 ID: ${state.currentSavedMatchId}）`
-          : `对局已保存，分享链接：${shareUrl}`,
+          ? t('noticeCopiedShare', { id: state.currentSavedMatchId })
+          : t('noticeSavedUrl', { url: shareUrl }),
         'success',
         3500
       );
@@ -2828,7 +3094,7 @@
     const saveBtn = $('btn-save-share-match');
     state.isSavingMatch = true;
     saveBtn.disabled = true;
-    saveBtn.textContent = '⏳ 正在保存...';
+    saveBtn.textContent = t('btnSaving');
 
     try {
       const payload = MatchStore.buildSavePayload({
@@ -2875,13 +3141,13 @@
       const copied = await MatchStore.copyToClipboard(shareUrl);
       showMatchNotice(
         copied
-          ? `对局已保存（ID: ${res.matchId}），分享链接已复制到剪贴板！`
-          : `对局已保存（ID: ${res.matchId}），可直接分享当前地址栏链接。`,
+          ? t('noticeSavedCopied', { id: res.matchId })
+          : t('noticeSavedManual', { id: res.matchId }),
         'success',
         5000
       );
     } catch (err) {
-      showMatchNotice(err.message || '保存对局失败，请稍后重试。', 'error', 7000);
+      showMatchNotice(err.message || t('errSaveMatch'), 'error', 7000);
       renderSavedMatchBar();
     } finally {
       state.isSavingMatch = false;
@@ -2911,12 +3177,12 @@
       state.activeReplaySnapshot = replaySnapshot;
       applySimulationToViews(sim, true);
     } catch (err) {
-      showMatchNotice(err.message || '换种子重跑失败。', 'error', 6000);
+      showMatchNotice(err.message || t('errRerunSeed'), 'error', 6000);
     }
   }
 
   async function loadSavedMatchById(rawInput, { silentNotice = false } = {}) {
-    if (!MatchStore) return { ok: false, error: '对局存储模块未加载。' };
+    if (!MatchStore) return { ok: false, error: t('errStoreNotLoaded') };
     let matchId = String(rawInput || '').trim();
     // Allow pasting full share URLs like https://.../prisoner/?match=abc123456
     if (matchId.includes('match=')) {
@@ -2929,7 +3195,7 @@
       }
     }
     if (!matchId) {
-      const msg = '请输入有效的对局 ID。';
+      const msg = t('errEnterMatchId');
       if (!silentNotice) showMatchNotice(msg, 'warn', 4500);
       return { ok: false, error: msg };
     }
@@ -2938,7 +3204,7 @@
       const data = await MatchStore.fetchMatch(matchId);
       const record = data && data.match;
       if (!record || !record.config) {
-        throw new Error('服务器返回的对局数据不完整。');
+        throw new Error(t('errIncompleteMatch'));
       }
 
       const { sim, replaySnapshot } = MatchStore.runWithSnapshot({
@@ -2958,8 +3224,8 @@
     } catch (err) {
       const msg =
         err.status === 404
-          ? `未找到对局「${matchId}」：该 ID 可能不存在或已因容量轮转被清理。`
-          : err.message || `载入对局「${matchId}」失败。`;
+          ? t('errMatchNotFound', { id: matchId })
+          : err.message || t('errLoadMatchFailed', { id: matchId });
       if (!silentNotice) {
         showMatchNotice(msg, err.status === 404 ? 'warn' : 'error', 8000);
       }
@@ -3001,7 +3267,7 @@
     const storageBox = $('match-storage-box');
     if (!listEl || !MatchStore) return;
 
-    listEl.innerHTML = '<div class="match-history-empty">正在加载最近对局...</div>';
+    listEl.innerHTML = `<div class="match-history-empty">${escapeHtml(t('historyLoading'))}</div>`;
 
     try {
       const data = await MatchStore.listMatches(30);
@@ -3012,19 +3278,19 @@
         const count = Number(storage.count) || 0;
         const maxCount = Math.max(1, Number(storage.maxCount) || 500);
         const pct = Math.min(100, Math.round((count / maxCount) * 100));
-        $('match-storage-counts').textContent = `已存 ${count} / ${maxCount} 场`;
+        $('match-storage-counts').textContent = t('storageCounts', { count, max: maxCount });
         const fillEl = $('match-storage-fill');
         fillEl.style.width = `${pct}%`;
         fillEl.classList.toggle('is-high', pct >= 85);
-        $('match-storage-bytes').textContent = `已占用 ${MatchStore.formatBytes(
-          storage.totalBytes
-        )} / ${MatchStore.formatBytes(storage.maxTotalBytes)}`;
+        $('match-storage-bytes').textContent = t('storageBytes', {
+          used: MatchStore.formatBytes(storage.totalBytes),
+          max: MatchStore.formatBytes(storage.maxTotalBytes),
+        });
         storageBox.classList.remove('hidden');
       }
 
       if (items.length === 0) {
-        listEl.innerHTML =
-          '<div class="match-history-empty">还没有保存过对局。跑完一局后点击复盘页「🔗 保存并分享本局」即可永久留档。</div>';
+        listEl.innerHTML = `<div class="match-history-empty">${escapeHtml(t('historyEmpty'))}</div>`;
         return;
       }
 
@@ -3034,24 +3300,47 @@
           const isEco = s.mode === 'eco_evolution';
           const isCurrent = state.currentSavedMatchId === item.id;
           const modeLabel = MatchStore.formatModeLabel(s.mode);
-          const title = s.verdictTitle || s.winnerName || modeLabel;
+          const participantsArr = Array.isArray(s.participants) ? s.participants : [];
+          let title = s.verdictTitle || s.winnerName || modeLabel;
+          if (I18n && I18n.isEn()) {
+            const topPart = participantsArr[0];
+            if (isEco && s.finalPopulation === 0) {
+              title = t('kpiAllDead');
+            } else if (topPart) {
+              const pName = I18n.getStrategyNameById(topPart.id, topPart.name);
+              title = isEco
+                ? `${pName} (${topPart.finalCount ?? 0} alive)`
+                : `${pName} — Champion`;
+            }
+          }
           const coopText =
-            typeof s.coopRate === 'number' ? `合作率 ${(s.coopRate * 100).toFixed(1)}%` : '';
+            typeof s.coopRate === 'number'
+              ? t('historyCoopRate', { pct: (s.coopRate * 100).toFixed(1) })
+              : '';
           const roundsText = isEco
-            ? `${s.macroRounds || 0} 代 · ${s.totalPrisoners || 0}→${s.finalPopulation ?? '?'}人`
-            : `${s.totalPrisoners || 0} 人 · ${s.macroRounds || 0}×${s.subRounds || 0}`;
-          const participantsHtml = (Array.isArray(s.participants) ? s.participants : [])
+            ? t('historyEcoStats', {
+                rounds: s.macroRounds || 0,
+                init: s.totalPrisoners || 0,
+                final: s.finalPopulation ?? '?',
+              })
+            : t('historyTourneyStats', {
+                total: s.totalPrisoners || 0,
+                rounds: s.macroRounds || 0,
+                sub: s.subRounds || 0,
+              });
+          const participantsHtml = participantsArr
             .slice(0, 6)
             .map((p) => {
               const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(p.color || '') ? p.color : '';
               const dotStyle = safeColor ? `background:${safeColor};` : '';
+              const pName = I18n ? I18n.getStrategyNameById(p.id, p.name || p.id) : p.name || p.id;
               const countStr = isEco
                 ? `${p.initialCount ?? 0}→${p.finalCount ?? 0}`
-                : `${p.initialCount ?? 0}人`;
+                : t('historyParticipantCount', { n: p.initialCount ?? 0 });
               return `
                 <span class="match-participant-chip">
                   <span class="match-participant-dot" style="${dotStyle}"></span>
-                  <span>${escapeHtml(p.name || p.id)} ${escapeHtml(countStr)}</span>
+                  <span>${escapeHtml(pName)} ${escapeHtml(countStr)}</span>
                 </span>`;
             })
             .join('');
@@ -3062,8 +3351,8 @@
                 <div class="match-card-head-left">
                   <span class="match-mode-pill ${isEco ? 'is-eco' : 'is-tourney'}">${escapeHtml(modeLabel)}</span>
                   <span class="match-card-id">#${escapeHtml(item.id)}</span>
-                  ${item.hasCommentary ? '<span class="match-ai-pill">✨ 含 AI 战报</span>' : ''}
-                  ${isCurrent ? '<span class="match-current-pill">当前查看</span>' : ''}
+                  ${item.hasCommentary ? `<span class="match-ai-pill">${escapeHtml(t('historyAiPill'))}</span>` : ''}
+                  ${isCurrent ? `<span class="match-current-pill">${escapeHtml(t('historyCurrentPill'))}</span>` : ''}
                 </div>
                 <span class="match-card-time">${escapeHtml(MatchStore.formatMatchTime(item.createdAt))}</span>
               </div>
@@ -3081,14 +3370,13 @@
           setHistoryModalError('');
           const res = await loadSavedMatchById(card.dataset.loadMatch, { silentNotice: true });
           if (!res.ok) {
-            setHistoryModalError(res.error || '载入该对局失败。');
+            setHistoryModalError(res.error || t('errLoadThisMatch'));
           }
         });
       });
     } catch (err) {
-      setHistoryModalError(err.message || '无法加载历史战绩。');
-      listEl.innerHTML =
-        '<div class="match-history-empty">当前无法连接到对局存储后端（<code>/prisoner/api/matches</code>）。</div>';
+      setHistoryModalError(err.message || t('errLoadHistory'));
+      listEl.innerHTML = `<div class="match-history-empty">${t('historyOffline')}</div>`;
     }
   }
 
@@ -3097,25 +3385,24 @@
     if (!input) return;
     const val = input.value.trim();
     if (!val) {
-      setHistoryModalError('请输入对局 ID 或分享链接。');
+      setHistoryModalError(t('errEnterMatchIdOrUrl'));
       input.focus();
       return;
     }
     setHistoryModalError('');
     const btn = $('btn-load-match-id');
-    const orig = btn.textContent;
     btn.disabled = true;
-    btn.textContent = '载入中...';
+    btn.textContent = t('btnLoadingMatch');
     try {
       const res = await loadSavedMatchById(val, { silentNotice: true });
       if (res.ok) {
         input.value = '';
       } else {
-        setHistoryModalError(res.error || '未能载入该对局，请稍后重试。');
+        setHistoryModalError(res.error || t('errLoadRetry'));
       }
     } finally {
       btn.disabled = false;
-      btn.textContent = orig;
+      btn.textContent = t('btnLoadMatch');
     }
   }
 
@@ -3140,12 +3427,13 @@
     Commentary.spotlightCharts([popChart, stratChart, indChart], state.sim, range);
   }
 
-  function resetCommentaryState(cachedText) {
+  function resetCommentaryState(cachedRaw) {
     cancelAutoCommentaryTimer();
     clearCommentarySpotlights();
     state.commentaryRunToken++;
-    if (typeof cachedText === 'string' && cachedText.trim()) {
-      state.currentAiCommentary = cachedText.trim();
+    const parsed = Commentary ? Commentary.parseBilingualCommentary(cachedRaw) : null;
+    if (parsed) {
+      state.currentAiCommentary = parsed;
       state.commentaryStatus = 'ready';
       state.commentaryMeta = { model: 'cached', cached: true, persisted: true };
       state.commentaryError = '';
@@ -3219,7 +3507,7 @@
     clearCommentarySpotlights();
     Commentary.renderCard(container, {
       status: state.commentaryStatus,
-      commentary: state.currentAiCommentary || '',
+      commentary: state.currentAiCommentary,
       model: state.commentaryMeta.model || '',
       cached: Boolean(state.commentaryMeta.cached),
       persisted: Boolean(state.commentaryMeta.persisted),
@@ -3267,10 +3555,12 @@
       // Discard stale response if user switched to a different match while awaiting Gemini
       if (state.commentaryRunToken !== myToken) return;
 
-      const text = (res && res.commentary) || '';
+      const bilingual = Commentary.parseBilingualCommentary(
+        (res && res.commentaryByLang) || (res && res.commentary) || null
+      );
       const persisted = Boolean(res && res.persisted);
 
-      state.currentAiCommentary = text;
+      state.currentAiCommentary = bilingual;
       state.commentaryStatus = 'ready';
       state.commentaryMeta = {
         model: (res && res.model) || '',
@@ -3281,9 +3571,9 @@
       renderCommentaryCard();
 
       // Edge case: user saved the match while commentary generation was still in-flight
-      if (!persisted && !targetMatchId && state.currentSavedMatchId && MatchStore && text) {
+      if (!persisted && !targetMatchId && state.currentSavedMatchId && MatchStore && bilingual) {
         try {
-          await MatchStore.saveCommentary(state.currentSavedMatchId, text);
+          await MatchStore.saveCommentary(state.currentSavedMatchId, bilingual);
           if (state.commentaryRunToken === myToken) {
             state.commentaryMeta = { ...state.commentaryMeta, persisted: true };
             renderCommentaryCard();
@@ -3295,7 +3585,7 @@
     } catch (err) {
       if (state.commentaryRunToken !== myToken) return;
       state.commentaryStatus = 'error';
-      state.commentaryError = err.message || '生成 AI 战报解说失败，请稍后重试。';
+      state.commentaryError = err.message || t('aiErrorFallback');
       renderCommentaryCard();
     }
   }

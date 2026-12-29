@@ -132,6 +132,7 @@ class CompileRequest(BaseModel):
     author: str = Field(..., min_length=1, max_length=20)
     prompt: str = Field(..., min_length=4, max_length=600)
     inviteCode: str | None = None
+    lang: str | None = None
 
 
 class PublishRequest(BaseModel):
@@ -173,7 +174,9 @@ async def compile_persona(body: CompileRequest, request: Request):
         raise HTTPException(status_code=400, detail="请填写人格名称和策略描述。")
 
     try:
-        blueprint, warnings = await compile_persona_with_gemini(name=name, prompt=prompt)
+        blueprint, warnings = await compile_persona_with_gemini(
+            name=name, prompt=prompt, lang=body.lang
+        )
     except GeminiCompileError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 

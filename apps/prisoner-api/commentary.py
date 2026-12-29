@@ -41,27 +41,43 @@ DEFAULT_COMMENTARY_GLOBAL_DAILY_LIMIT = 300
 MAX_DIGEST_BYTES = 16384  # 16 KB
 TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 
-COMMENTARY_SYSTEM_PROMPT = """你是囚徒困境模拟赛的高能战报速评官。你会收到一场模拟赛的结构化战报摘要 JSON（含赛制阵容、自定义人格、时间线、turningPoints、loneSurvivors 孤狼苟活、extinctionEvents 灭绝与斩杀者、peakCollapses 冲高崩盘、以及 keyH2H）。
+COMMENTARY_SYSTEM_PROMPT = """You are a sharp, high-energy post-match analyst for a Prisoner's Dilemma simulator.
+You will receive a structured JSON match digest (mode, lineup with `name` & optional `englishName`, custom personas, timeline, turningPoints, loneSurvivors, extinctionEvents, peakCollapses, and keyH2H).
 
-你的任务是写出极度精炼、一眼扫完、有画面感的中文高光要点，总字数严格控制在 150~260 字之间。
+Your task is to output a STRICT JSON object containing BOTH a Chinese version (`zh`) and an English version (`en`) of the same punchy, scannable match highlights:
+{
+  "zh": "...",
+  "en": "..."
+}
 
-【强制输出格式】
+【zh 格式要求（150~260 字，使用 lineup 中的中文 name）】
 【开局】
 - <1句≤30字：点明赛制、核心阵容或自定义人格入场看点>
 
 【关键转折】
-- 第X代：<≤38字高能短句>
+- 第X代：<≤38字高能短句>（锦标赛用“第X轮：”）
 - 第X-Y代：<≤38字高能短句>
-（共 3~5 条，严格按时间顺序，优先挑最具戏剧性的真实事件：孤狼苟活多少代及死于谁手、某人格灭绝与谁收割暴涨、撞满环境上限后的清扫、冲高崩盘、自定义人格高光或翻车、锦标赛领跑易主）
+（共 3~5 条，严格按时间顺序，优先挑最具戏剧性的真实事件：孤狼苟活、灭绝与斩杀者、撞满上限清扫、冲高崩盘、自定义人格高光或翻车、锦标赛领跑易主）
 
 【最终复盘】
 - <1~2条犀利博弈论金句，每条≤38字，一针见血点出胜负或团灭逻辑>
 
-【严格禁忌】
-- 严禁大段散文、教科书式说教、废话铺垫或重复报流水账。
-- 严禁输出 Markdown 代码块（```）、加粗星号（**）、JSON 或 HTML 标签。
-- 严禁编造摘要中不存在的人格名称、代数或击杀关系；所有数字与因果必须忠实于摘要。
-- 直接按上述三段与 `- ` 短句格式输出纯文本。"""
+[en Format Requirements (~90–160 words, use `englishName` for built-in personas and `name` for custom personas)]
+[Opening]
+- <1 crisp sentence highlighting mode, roster, or custom persona spotlight>
+
+[Turning Points]
+- Gen X: <1 punchy line> (use "Round X:" for tournament mode)
+- Gen X-Y: <1 punchy line>
+(3–5 chronological bullets covering the same key dramatic events as `zh`: lone survivors, extinctions & killers, cap purges, peak collapses, custom persona highlights, lead changes)
+
+[Final Verdict]
+- <1–2 sharp game-theory takeaways explaining why the winner won or why the ecosystem collapsed>
+
+STRICT RULES:
+- Return ONLY valid JSON with keys "zh" and "en". No markdown fences, no bold (**), no HTML tags.
+- Both "zh" and "en" must reflect the exact same factual events, rounds, and numbers from the digest—never fabricate strategies, rounds, or kills.
+- Keep both versions crisp, vivid, and scannable (no long prose paragraphs or textbook lectures)."""
 
 router = APIRouter(tags=["commentary"])
 
@@ -264,24 +280,95 @@ def _validate_and_serialize_digest(raw_digest: Any) -> str:
     return serialized
 
 
-def _clean_commentary_text(raw_text: str) -> str:
+def _clean_commentary_text(raw_text: str, max_chars: int = MAX_COMMENTARY_CHARS) -> str:
     text = (raw_text or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
     # Strip stray HTML tags without touching math comparisons like "<0"
     text = re.sub(r"</?[a-zA-Z][^>\n]*>", "", text)
+    # Strip markdown bold markers if Gemini includes any
+    text = text.replace("**", "")
     # Normalize line endings and trim trailing whitespace while preserving bullet newlines
     text = re.sub(r"\r\n?", "\n", text)
     lines = [line.rstrip() for line in text.split("\n")]
     text = "\n".join(lines)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    if len(text) > MAX_COMMENTARY_CHARS:
-        text = text[: MAX_COMMENTARY_CHARS - 1].rstrip() + "…"
+    if len(text) > max_chars:
+        text = text[: max_chars - 1].rstrip() + "…"
     return text
 
 
-async def generate_commentary_with_gemini(digest_json: str) -> tuple[str, str]:
+def decode_bilingual_commentary(raw: str | None) -> dict[str, str]:
+    """Decode stored commentary (either bilingual JSON or legacy plain text) into {zh, en}."""
+    text = (raw or "").strip()
+    if not text:
+        return {"zh": "", "en": ""}
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict) and ("zh" in parsed or "en" in parsed):
+                zh = str(parsed.get("zh") or "").strip()
+                en = str(parsed.get("en") or "").strip()
+                return {"zh": zh, "en": en}
+        except ValueError:
+            pass
+    return {"zh": text, "en": ""}
+
+
+def encode_bilingual_commentary(zh: str, en: str) -> str:
+    """Encode bilingual commentary into compact JSON for SQLite storage (within MAX_COMMENTARY_CHARS)."""
+    zh_clean = (zh or "").strip()
+    en_clean = (en or "").strip()
+    if zh_clean and en_clean:
+        encoded = json.dumps(
+            {"zh": zh_clean, "en": en_clean}, ensure_ascii=False, separators=(",", ":")
+        )
+        if len(encoded) <= MAX_COMMENTARY_CHARS:
+            return encoded
+        # Trim proportionally to fit MAX_COMMENTARY_CHARS
+        budget = max(200, (MAX_COMMENTARY_CHARS - 40) // 2)
+        return json.dumps(
+            {
+                "zh": _clean_commentary_text(zh_clean, max_chars=budget),
+                "en": _clean_commentary_text(en_clean, max_chars=budget),
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    return zh_clean or en_clean
+
+
+def _parse_bilingual_gemini_output(raw_text: str) -> dict[str, str]:
+    cleaned = (raw_text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+    parsed: Any = None
+    if cleaned.startswith("{"):
+        try:
+            parsed = json.loads(cleaned)
+        except ValueError:
+            match = re.search(r"\{[\s\S]*\}", cleaned)
+            if match:
+                try:
+                    parsed = json.loads(match.group(0))
+                except ValueError:
+                    parsed = None
+
+    if isinstance(parsed, dict) and ("zh" in parsed or "en" in parsed):
+        per_lang_cap = (MAX_COMMENTARY_CHARS - 64) // 2
+        zh = _clean_commentary_text(str(parsed.get("zh") or ""), max_chars=per_lang_cap)
+        en = _clean_commentary_text(str(parsed.get("en") or ""), max_chars=per_lang_cap)
+        return {"zh": zh, "en": en}
+
+    # Graceful fallback if model returned plain text instead of JSON
+    fallback = _clean_commentary_text(raw_text)
+    return {"zh": fallback, "en": ""}
+
+
+async def generate_commentary_with_gemini(digest_json: str) -> tuple[dict[str, str], str]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(
@@ -293,9 +380,9 @@ async def generate_commentary_with_gemini(digest_json: str) -> tuple[str, str]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     user_content = (
-        "以下是一场囚徒困境模拟赛的结构化战报摘要（JSON）：\n"
+        "Here is the structured match digest JSON for a Prisoner's Dilemma simulation:\n"
         f"{digest_json}\n\n"
-        "请严格按【开局】【关键转折】【最终复盘】与 `- ` 短句格式输出精炼高光速评。"
+        "Output ONLY a strict JSON object {\"zh\": \"...\", \"en\": \"...\"} following the exact section and bullet format for both Chinese and English."
     )
 
     payload = {
@@ -303,7 +390,8 @@ async def generate_commentary_with_gemini(digest_json: str) -> tuple[str, str]:
         "contents": [{"role": "user", "parts": [{"text": user_content}]}],
         "generationConfig": {
             "temperature": 0.6,
-            "maxOutputTokens": 600,
+            "maxOutputTokens": 1400,
+            "responseMimeType": "application/json",
         },
     }
 
@@ -355,13 +443,13 @@ async def generate_commentary_with_gemini(digest_json: str) -> tuple[str, str]:
     if not isinstance(parts, list):
         parts = []
     raw_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-    commentary = _clean_commentary_text(raw_text)
-    if not commentary:
+    bilingual = _parse_bilingual_gemini_output(raw_text)
+    if not bilingual["zh"] and not bilingual["en"]:
         raise HTTPException(
             status_code=502, detail="Gemini 返回了空战报内容，请稍后重试。"
         )
 
-    return commentary, model
+    return bilingual, model
 
 
 class CommentaryRequest(BaseModel):
@@ -379,10 +467,12 @@ async def create_commentary(body: CommentaryRequest, request: Request):
     # 1. Immutable cache lookup: ALWAYS serve cached commentary if match already has one
     # (zero Gemini call, zero per-IP or global daily quota consumed, even if forceRegenerate=true)
     if clean_match_id:
-        cached_text = get_cached_match_commentary(clean_match_id)
-        if cached_text:
+        cached_raw = get_cached_match_commentary(clean_match_id)
+        if cached_raw:
+            bilingual = decode_bilingual_commentary(cached_raw)
             return {
-                "commentary": cached_text,
+                "commentary": bilingual["zh"] or bilingual["en"] or cached_raw,
+                "commentaryByLang": bilingual,
                 "model": "cached",
                 "cached": True,
                 "persisted": True,
@@ -403,14 +493,15 @@ async def create_commentary(body: CommentaryRequest, request: Request):
     _reserve_global_daily_quota(get_commentary_global_daily_limit())
     _record_ip_hit(ip)
 
-    # 4. Generate fresh commentary via Gemini
-    commentary, model = await generate_commentary_with_gemini(digest_json)
+    # 4. Generate fresh bilingual commentary via Gemini
+    bilingual, model = await generate_commentary_with_gemini(digest_json)
+    stored_value = encode_bilingual_commentary(bilingual["zh"], bilingual["en"])
 
     # 5. Best-effort persist onto existing P2 match record (respecting storage caps)
     persisted = False
     if clean_match_id:
         try:
-            persist_match_commentary(clean_match_id, commentary)
+            persist_match_commentary(clean_match_id, stored_value)
             persisted = True
         except HTTPException as exc:
             if exc.status_code not in (404, 413):
@@ -418,7 +509,8 @@ async def create_commentary(body: CommentaryRequest, request: Request):
             persisted = False
 
     return {
-        "commentary": commentary,
+        "commentary": bilingual["zh"] or bilingual["en"],
+        "commentaryByLang": bilingual,
         "model": model,
         "cached": False,
         "persisted": persisted,

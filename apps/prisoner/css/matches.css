@@ -34,6 +34,41 @@
   background: var(--surface-hover);
 }
 
+/* Top-right Bilingual Language Switcher */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  gap: 0.12rem;
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.28rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  line-height: 1.2;
+}
+
+.lang-btn:hover:not(.active) {
+  color: var(--text);
+}
+
+.lang-btn.active {
+  background: var(--accent-glow);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(56, 226, 181, 0.35);
+}
+
 /* Non-blocking notice banner (errors, 404 fallback, share confirmations) */
 .match-notice {
   display: flex;

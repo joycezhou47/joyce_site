@@ -86,9 +86,14 @@
    * Deterministically re-run a saved match using its exact config & custom persona snapshots
    * WITHOUT permanently mutating the live strategyRegistry library.
    */
+  function _t(key, params) {
+    const I18n = global.PDSim && global.PDSim.I18n;
+    return I18n ? I18n.t(key, params) : key;
+  }
+
   function runWithSnapshot({ config, personasSnapshot }) {
     if (!config || typeof config !== 'object' || !config.counts) {
-      throw new Error('对局配置不完整，无法回放。');
+      throw new Error(_t('errBadReplayConfig'));
     }
 
     const counts = {};
@@ -98,7 +103,7 @@
     }
     const activeCountIds = Object.keys(counts);
     if (activeCountIds.length === 0) {
-      throw new Error('该对局没有有效参赛人格，无法回放。');
+      throw new Error(_t('errNoParticipantsReplay'));
     }
 
     // Build lookup for snapshotted custom personas
@@ -148,7 +153,7 @@
       } else {
         const live = _origGet(sid);
         if (!live) {
-          throw new Error(`对局引用的策略「${sid}」缺少快照且不在人格库中，无法复现。`);
+          throw new Error(_t('errMissingStrategySnap', { sid }));
         }
         // Shallow clone so match color overrides never leak back to live library entries
         entry = { ...live };
@@ -243,7 +248,7 @@
 
   function buildSavePayload({ sim, poolOrder, poolColorSlot, activeReplaySnapshot, aiCommentary }) {
     if (!sim || !sim.config) {
-      throw new Error('当前没有可保存的对局数据。');
+      throw new Error(_t('errNoSimToSave'));
     }
 
     const activeIds = Array.isArray(sim.activeStrategyIds) ? sim.activeStrategyIds.slice() : [];
@@ -375,8 +380,16 @@
     }
 
     const payload = { config, personasSnapshot, summary };
-    if (typeof aiCommentary === 'string' && aiCommentary.trim()) {
-      payload.aiCommentary = aiCommentary.trim();
+    if (aiCommentary) {
+      const Commentary = global.PDSim && global.PDSim.Commentary;
+      const serialized = Commentary && typeof Commentary.serializeBilingualCommentary === 'function'
+        ? Commentary.serializeBilingualCommentary(aiCommentary)
+        : typeof aiCommentary === 'string'
+        ? aiCommentary.trim()
+        : '';
+      if (serialized) {
+        payload.aiCommentary = serialized;
+      }
     }
     return payload;
   }
@@ -387,13 +400,13 @@
     try {
       resp = await fetch(url, { cache: 'no-store', ...options });
     } catch (_) {
-      const err = new Error('无法连接到后端服务，请确认 API 已启动或检查网络连接。');
+      const err = new Error(_t('errNetworkApi'));
       err.status = 0;
       throw err;
     }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      const err = new Error(data.detail || `请求失败（HTTP ${resp.status}）`);
+      const err = new Error(data.detail || _t('errRequestHttp', { status: resp.status }));
       err.status = resp.status;
       err.data = data;
       throw err;
@@ -419,7 +432,7 @@
   function fetchMatch(matchId) {
     const clean = String(matchId || '').trim();
     if (!clean) {
-      const err = new Error('请输入有效的对局 ID。');
+      const err = new Error(_t('errEnterMatchId'));
       err.status = 400;
       return Promise.reject(err);
     }
@@ -430,10 +443,14 @@
 
   function saveCommentary(matchId, aiCommentary) {
     const clean = String(matchId || '').trim();
+    const Commentary = global.PDSim && global.PDSim.Commentary;
+    const serialized = Commentary && typeof Commentary.serializeBilingualCommentary === 'function'
+      ? Commentary.serializeBilingualCommentary(aiCommentary)
+      : String(aiCommentary || '').trim();
     return _requestJson(`${API_BASE}/matches/${encodeURIComponent(clean)}/commentary`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aiCommentary }),
+      body: JSON.stringify({ aiCommentary: serialized }),
     });
   }
 
@@ -491,10 +508,10 @@
   }
 
   function formatModeLabel(mode) {
-    if (mode === 'eco_evolution') return '生态演化战';
-    if (mode === 'round_robin') return '全员循环赛';
-    if (mode === 'random_matching') return '随机匹配池';
-    return '博弈对局';
+    if (mode === 'eco_evolution') return _t('modeEcoEvolution');
+    if (mode === 'round_robin') return _t('modeRoundRobin');
+    if (mode === 'random_matching') return _t('modeRandomMatching');
+    return _t('modeFallback');
   }
 
   function formatMatchTime(isoStr) {
@@ -502,9 +519,9 @@
     const d = new Date(isoStr);
     if (Number.isNaN(d.getTime())) return String(isoStr);
     const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
-    if (diffSec >= 0 && diffSec < 60) return '刚刚';
-    if (diffSec >= 60 && diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-    if (diffSec >= 3600 && diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+    if (diffSec >= 0 && diffSec < 60) return _t('timeJustNow');
+    if (diffSec >= 60 && diffSec < 3600) return _t('timeMinAgo', { n: Math.floor(diffSec / 60) });
+    if (diffSec >= 3600 && diffSec < 86400) return _t('timeHrAgo', { n: Math.floor(diffSec / 3600) });
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }

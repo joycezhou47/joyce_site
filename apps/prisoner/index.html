@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>囚徒困境模拟器 — Prisoner's Dilemma Lab</title>
-  <link rel="stylesheet" href="./styles.css?v=20261228e" />
-  <link rel="stylesheet" href="./css/matches.css?v=20261228e" />
-  <link rel="stylesheet" href="./css/commentary.css?v=20261228e" />
+  <link rel="stylesheet" href="./styles.css?v=20261229a" />
+  <link rel="stylesheet" href="./css/matches.css?v=20261229a" />
+  <link rel="stylesheet" href="./css/commentary.css?v=20261229a" />
 </head>
 <body>
   <header class="topbar">
@@ -15,27 +15,31 @@
         <a class="back-home" href="/">← joycezhou.here</a>
         <div>
           <h1 class="brand-title">
-            <span>囚徒困境模拟器</span>
-            <span class="brand-sub">Prisoner's Dilemma Lab</span>
+            <span data-i18n="brandTitle">囚徒困境模拟器</span>
+            <span class="brand-sub" data-i18n="brandSub">Prisoner's Dilemma Lab</span>
           </h1>
         </div>
       </div>
 
       <div class="topbar-right">
-        <nav class="stage-nav" aria-label="模拟阶段">
+        <nav class="stage-nav" aria-label="模拟阶段" data-i18n-aria="stageNavAria">
           <button type="button" class="stage-pill active" data-stage="config">
-            <span class="stage-num">1</span> 赛前配置
+            <span class="stage-num">1</span> <span data-i18n="stageConfig">赛前配置</span>
           </button>
           <button type="button" class="stage-pill" data-stage="arena" disabled>
-            <span class="stage-num">2</span> 厮杀实况
+            <span class="stage-num">2</span> <span data-i18n="stageArena">厮杀实况</span>
           </button>
           <button type="button" class="stage-pill" data-stage="results" disabled>
-            <span class="stage-num">3</span> 复盘分析
+            <span class="stage-num">3</span> <span data-i18n="stageResults">复盘分析</span>
           </button>
         </nav>
-        <button type="button" id="btn-open-history-topbar" class="btn-history-nav" title="查看最近保存的对局记录或按 ID 回放">
+        <button type="button" id="btn-open-history-topbar" class="btn-history-nav" title="查看最近保存的对局记录或按 ID 回放" data-i18n="historyBtn" data-i18n-title="historyBtnTitle">
           📜 历史战绩
         </button>
+        <div class="lang-switcher" role="group" aria-label="切换界面语言" data-i18n-aria="langSwitchAria">
+          <button type="button" class="lang-btn active" data-lang-btn="zh" aria-pressed="true">中</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" aria-pressed="false">EN</button>
+        </div>
       </div>
     </div>
   </header>
@@ -49,12 +53,12 @@
         <!-- Top Header + Lightweight Rules Toggle -->
         <div class="config-header-row">
           <div>
-            <h2 class="config-hero-title">组建你的囚徒池</h2>
-            <p class="config-hero-sub">选择玩法，自由搭配人格阵容，观察多轮博弈中的合作、背叛与演替。</p>
+            <h2 class="config-hero-title" data-i18n="configHeroTitle">组建你的囚徒池</h2>
+            <p class="config-hero-sub" data-i18n="configHeroSub">选择玩法，自由搭配人格阵容，观察多轮博弈中的合作、背叛与演替。</p>
           </div>
           <button type="button" id="btn-toggle-rules" class="rules-toggle-btn" aria-expanded="false">
             <span class="rules-q-icon">?</span>
-            <span>计分与规则</span>
+            <span data-i18n="rulesToggleBtn">计分与规则</span>
           </button>
         </div>
 
@@ -63,53 +67,53 @@
           <div class="rules-popover-head">
             <strong id="payoff-panel-title">净能量矩阵（基础收益 − 2.0 代谢）</strong>
             <div id="rules-eco-chips" class="eco-rule-strip">
-              <span class="eco-rule-chip">⚡ 初始能量 <strong>50</strong></span>
-              <span class="eco-rule-chip eco-rule-kill">☠ ≤ 0 斩杀淘汰</span>
-              <span class="eco-rule-chip eco-rule-repro">✦ ≥ 100 分裂繁衍</span>
+              <span class="eco-rule-chip" data-i18n-html="ecoChipInit">⚡ 初始能量 <strong>50</strong></span>
+              <span class="eco-rule-chip eco-rule-kill" data-i18n="ecoChipKill">☠ ≤ 0 斩杀淘汰</span>
+              <span class="eco-rule-chip eco-rule-repro" data-i18n="ecoChipRepro">✦ ≥ 100 分裂繁衍</span>
             </div>
           </div>
           <div class="payoff-grid payoff-grid-4">
             <div class="payoff-cell payoff-cc">
-              <span class="payoff-label">双方合作 (C, C)</span>
+              <span class="payoff-label" data-i18n="payoffCC">双方合作 (C, C)</span>
               <span class="payoff-score" id="payoff-cc-val">+1.0 / +1.0</span>
             </div>
             <div class="payoff-cell payoff-dc">
-              <span class="payoff-label">背叛 vs 合作 (D, C)</span>
+              <span class="payoff-label" data-i18n="payoffDC">背叛 vs 合作 (D, C)</span>
               <span class="payoff-score" id="payoff-dc-val">+3.0 / -2.0</span>
             </div>
             <div class="payoff-cell payoff-dc">
-              <span class="payoff-label">合作 vs 背叛 (C, D)</span>
+              <span class="payoff-label" data-i18n="payoffCD">合作 vs 背叛 (C, D)</span>
               <span class="payoff-score" id="payoff-cd-val">-2.0 / +3.0</span>
             </div>
             <div class="payoff-cell payoff-dd">
-              <span class="payoff-label">双方背叛 (D, D)</span>
+              <span class="payoff-label" data-i18n="payoffDD">双方背叛 (D, D)</span>
               <span class="payoff-score" id="payoff-dd-val">-1.0 / -1.0</span>
             </div>
           </div>
         </div>
 
         <!-- Step 1: Two Core Gameplays -->
-        <div class="gameplay-switcher" role="radiogroup" aria-label="核心玩法">
+        <div class="gameplay-switcher" role="radiogroup" aria-label="核心玩法" data-i18n-aria="gameplayAria">
           <button type="button" class="gameplay-card gameplay-eco active" data-gameplay="eco">
             <div class="gameplay-card-top">
               <span class="gameplay-title-group">
-                <span class="gameplay-title">生态演化战</span>
-                <span class="eco-pill-tag">淘汰 · 繁衍</span>
+                <span class="gameplay-title" data-i18n="gameplayEcoTitle">生态演化战</span>
+                <span class="eco-pill-tag" data-i18n="gameplayEcoPill">淘汰 · 繁衍</span>
               </span>
-              <span class="gameplay-en">Eco-Evolution</span>
+              <span class="gameplay-en" data-i18n="gameplayEcoSub">Eco-Evolution</span>
             </div>
-            <p class="gameplay-desc">引入生存消耗：能量归零斩杀淘汰、满百分裂繁衍，观察种群兴衰与文明存亡。</p>
+            <p class="gameplay-desc" data-i18n="gameplayEcoDesc">引入生存消耗：能量归零斩杀淘汰、满百分裂繁衍，观察种群兴衰与文明存亡。</p>
           </button>
 
           <button type="button" class="gameplay-card gameplay-tournament" data-gameplay="tournament">
             <div class="gameplay-card-top">
               <span class="gameplay-title-group">
-                <span class="gameplay-title">积分锦标赛</span>
-                <span class="tourney-pill-tag">总分 · 均分</span>
+                <span class="gameplay-title" data-i18n="gameplayTourneyTitle">积分锦标赛</span>
+                <span class="tourney-pill-tag" data-i18n="gameplayTourneyPill">总分 · 均分</span>
               </span>
-              <span class="gameplay-en">Tournament</span>
+              <span class="gameplay-en" data-i18n="gameplayTourneySub">Tournament</span>
             </div>
-            <p class="gameplay-desc">固定阵容打满全部赛程，公平检验不同人格在重复博弈中的综合得分战力。</p>
+            <p class="gameplay-desc" data-i18n="gameplayTourneyDesc">固定阵容打满全部赛程，公平检验不同人格在重复博弈中的综合得分战力。</p>
           </button>
         </div>
 
@@ -119,19 +123,19 @@
           <div class="panel library-panel">
             <div class="pane-header">
               <div class="pane-header-left">
-                <h3 class="panel-title">人格库</h3>
+                <h3 class="panel-title" data-i18n="libraryTitle">人格库</h3>
                 <span id="library-total-badge" class="pane-count-pill">共 5 种</span>
               </div>
-              <button type="button" id="btn-open-create-persona" class="btn btn-sm btn-create-persona" title="即将接入 Gemini，用自然语言创建并共享人格">
+              <button type="button" id="btn-open-create-persona" class="btn btn-sm btn-create-persona" title="即将接入 Gemini，用自然语言创建并共享人格" data-i18n="btnCreatePersona" data-i18n-title="btnCreatePersonaTitle">
                 ＋ 创建新人格
               </button>
             </div>
 
             <div class="library-toolbar">
-              <div class="seg-control seg-control-xs" id="library-source-filter" role="group" aria-label="人格来源筛选">
-                <button type="button" class="seg-btn active" data-lib-filter="all">全部</button>
-                <button type="button" class="seg-btn" data-lib-filter="builtin">经典</button>
-                <button type="button" class="seg-btn" data-lib-filter="custom">社区自创</button>
+              <div class="seg-control seg-control-xs" id="library-source-filter" role="group" aria-label="人格来源筛选" data-i18n-aria="filterAria">
+                <button type="button" class="seg-btn active" data-lib-filter="all" data-i18n="filterAll">全部</button>
+                <button type="button" class="seg-btn" data-lib-filter="builtin" data-i18n="filterBuiltin">经典</button>
+                <button type="button" class="seg-btn" data-lib-filter="custom" data-i18n="filterCustom">社区自创</button>
               </div>
               <input
                 type="search"
@@ -139,6 +143,8 @@
                 class="library-search-input"
                 placeholder="搜索人格名称或策略描述..."
                 aria-label="搜索人格库"
+                data-i18n-placeholder="searchPlaceholder"
+                data-i18n-aria="searchAria"
               />
             </div>
 
@@ -149,13 +155,13 @@
           <div class="panel pool-panel">
             <div class="pane-header">
               <div class="pane-header-left">
-                <h3 class="panel-title">本场参赛池</h3>
+                <h3 class="panel-title" data-i18n="poolTitle">本场参赛池</h3>
                 <span id="pop-total-badge" class="pop-total-badge">共 30 人</span>
                 <span id="pop-active-types" class="pop-types-badge">5 种上场</span>
               </div>
               <div class="pool-topbar-actions">
-                <button type="button" id="btn-equalize-pool" class="btn-mini-link" title="将池内所有人格均分为每人 6 名">均分</button>
-                <button type="button" id="btn-clear-pool" class="btn-mini-link" title="清空当前参赛池">清空</button>
+                <button type="button" id="btn-equalize-pool" class="btn-mini-link" title="将池内所有人格均分为每人 6 名" data-i18n="btnEqualize" data-i18n-title="btnEqualizeTitle">均分</button>
+                <button type="button" id="btn-clear-pool" class="btn-mini-link" title="清空当前参赛池" data-i18n="btnClearPool" data-i18n-title="btnClearPoolTitle">清空</button>
               </div>
             </div>
 
@@ -163,8 +169,8 @@
 
             <!-- Mode-scoped Quick Templates -->
             <div class="templates-strip">
-              <span class="templates-label">快捷配方</span>
-              <div id="presets-bar" class="presets-bar" aria-label="快捷配方"></div>
+              <span class="templates-label" data-i18n="presetsLabel">快捷配方</span>
+              <div id="presets-bar" class="presets-bar" aria-label="快捷配方" data-i18n-aria="presetsAria"></div>
             </div>
             <p id="active-preset-desc" class="active-preset-desc hidden"></p>
 
@@ -177,7 +183,7 @@
         <div class="panel advanced-drawer" id="advanced-drawer">
           <button type="button" id="btn-toggle-advanced" class="advanced-summary-btn" aria-expanded="false">
             <div class="advanced-summary-left">
-              <span class="advanced-badge">⚙ 规则微调</span>
+              <span class="advanced-badge" data-i18n="advancedBadge">⚙ 规则微调</span>
               <span id="advanced-summary-text" class="advanced-summary-text">最多 65 代 · 每代 10 局 · 代谢 2.0/局 · 上限 90 人</span>
             </div>
             <span id="advanced-chevron" class="advanced-chevron">展开 ▾</span>
@@ -187,10 +193,10 @@
             <!-- Tournament matchmaking sub-option (only in tournament mode) -->
             <div id="tournament-matchmaking-box" class="advanced-subblock hidden">
               <div class="param-top" style="margin-bottom:0.55rem;">
-                <span class="param-label">配对方式</span>
+                <span class="param-label" data-i18n="matchmakingLabel">配对方式</span>
                 <div class="seg-control" id="tourney-match-toggle">
-                  <button type="button" class="seg-btn active" data-tourney-mode="round_robin">全员循环赛</button>
-                  <button type="button" class="seg-btn" data-tourney-mode="random_matching">随机匹配池</button>
+                  <button type="button" class="seg-btn active" data-tourney-mode="round_robin" data-i18n="modeRoundRobin">全员循环赛</button>
+                  <button type="button" class="seg-btn" data-tourney-mode="random_matching" data-i18n="modeRandomMatching">随机匹配池</button>
                 </div>
               </div>
               <div id="round-robin-info" class="info-banner"></div>
@@ -209,16 +215,16 @@
               <div class="param-item">
                 <div class="param-top">
                   <label class="param-label" for="input-sub-rounds" id="label-sub-rounds">每代连打小回合数</label>
-                  <span class="param-value-box"><span id="val-sub-rounds">10</span> 局</span>
+                  <span class="param-value-box"><span id="val-sub-rounds">10</span> <span data-i18n="unitPlay">局</span></span>
                 </div>
                 <input id="input-sub-rounds" class="range-slider" type="range" min="1" max="40" value="10" />
-                <p class="param-hint" id="hint-sub-rounds">同一对对手连续交手局数（囚徒不知道总小回合数）。</p>
+                <p class="param-hint" id="hint-sub-rounds" data-i18n="hintSubRounds">同一对对手连续交手局数（囚徒不知道总小回合数）。</p>
               </div>
 
               <div id="eco-upkeep-item" class="param-item">
                 <div class="param-top">
-                  <label class="param-label" for="input-eco-upkeep">每局代谢消耗（生存成本）</label>
-                  <span class="param-value-box"><span id="val-eco-upkeep">2.0</span> / 局</span>
+                  <label class="param-label" for="input-eco-upkeep" data-i18n="labelUpkeep">每局代谢消耗（生存成本）</label>
+                  <span class="param-value-box"><span id="val-eco-upkeep">2.0</span> <span data-i18n="unitPerPlay">/ 局</span></span>
                 </div>
                 <input id="input-eco-upkeep" class="range-slider" type="range" min="1.0" max="2.8" step="0.1" value="2.0" />
                 <p class="param-hint" id="eco-net-preview">净能量：共赢 +1.0 · 互撕 -1.0 · 收割 +3.0 / -2.0</p>
@@ -226,11 +232,11 @@
 
               <div id="eco-maxpop-item" class="param-item">
                 <div class="param-top">
-                  <label class="param-label" for="input-eco-maxpop">环境承载上限（最大存活人数）</label>
-                  <span class="param-value-box"><span id="val-eco-maxpop">90</span> 人</span>
+                  <label class="param-label" for="input-eco-maxpop" data-i18n="labelMaxPop">环境承载上限（最大存活人数）</label>
+                  <span class="param-value-box"><span id="val-eco-maxpop">90</span> <span data-i18n="unitPerson">人</span></span>
                 </div>
                 <input id="input-eco-maxpop" class="range-slider" type="range" min="20" max="120" step="10" value="90" />
-                <p class="param-hint">达到上限时满能量个体暂停分裂，防止种群无限膨胀。</p>
+                <p class="param-hint" data-i18n="hintMaxPop">达到上限时满能量个体暂停分裂，防止种群无限膨胀。</p>
               </div>
             </div>
           </div>
@@ -243,10 +249,10 @@
             <div id="config-error" class="validation-msg hidden"></div>
           </div>
           <div class="launch-dock-actions">
-            <button type="button" id="btn-instant-results" class="btn btn-ghost">
+            <button type="button" id="btn-instant-results" class="btn btn-ghost" data-i18n="btnInstantResults">
               ⚡ 直接看复盘
             </button>
-            <button type="button" id="btn-start-sim" class="btn btn-primary btn-lg">
+            <button type="button" id="btn-start-sim" class="btn btn-primary btn-lg" data-i18n="btnStartSim">
               ▶ 开始厮杀模拟
             </button>
           </div>
@@ -266,13 +272,13 @@
 
             <div class="arena-legend">
               <span class="legend-item">
-                <span class="legend-line" style="background:#10b981;"></span> 双赢 (+3/+3)
+                <span class="legend-line" style="background:#10b981;"></span> <span data-i18n="legendCC">双赢 (+3/+3)</span>
               </span>
               <span class="legend-item">
-                <span class="legend-line" style="background:#f43f5e;"></span> 背叛收割 (+5/+0)
+                <span class="legend-line" style="background:#f43f5e;"></span> <span data-i18n="legendDC">背叛收割 (+5/+0)</span>
               </span>
               <span class="legend-item">
-                <span class="legend-line" style="background:#f59e0b;"></span> 互相背叛 (+1/+1)
+                <span class="legend-line" style="background:#f59e0b;"></span> <span data-i18n="legendDD">互相背叛 (+1/+1)</span>
               </span>
             </div>
           </div>
@@ -290,10 +296,10 @@
             <div class="controls-row">
               <div class="btn-group">
                 <button type="button" id="btn-play-toggle" class="btn btn-primary btn-sm">⏸ 暂停</button>
-                <button type="button" id="btn-step-prev" class="btn btn-sm" title="上一步">◀</button>
-                <button type="button" id="btn-step-next" class="btn btn-sm" title="下一步">▶</button>
+                <button type="button" id="btn-step-prev" class="btn btn-sm" title="上一步" data-i18n-title="btnPrevStepTitle">◀</button>
+                <button type="button" id="btn-step-next" class="btn btn-sm" title="下一步" data-i18n-title="btnNextStepTitle">▶</button>
 
-                <div class="speed-pills" role="group" aria-label="倍速">
+                <div class="speed-pills" role="group" aria-label="倍速" data-i18n-aria="speedAria">
                   <button type="button" class="speed-btn active" data-speed="1">1x</button>
                   <button type="button" class="speed-btn" data-speed="3">3x</button>
                   <button type="button" class="speed-btn" data-speed="10">10x</button>
@@ -302,8 +308,8 @@
               </div>
 
               <div class="btn-group">
-                <button type="button" id="btn-arena-to-config" class="btn btn-ghost btn-sm">← 修改配置</button>
-                <button type="button" id="btn-skip-to-results" class="btn btn-primary btn-sm">查看复盘结果 →</button>
+                <button type="button" id="btn-arena-to-config" class="btn btn-ghost btn-sm" data-i18n="btnArenaToConfig">← 修改配置</button>
+                <button type="button" id="btn-skip-to-results" class="btn btn-primary btn-sm" data-i18n="btnSkipToResults">查看复盘结果 →</button>
               </div>
             </div>
           </div>
@@ -312,11 +318,11 @@
         <!-- Right live telemetry sidebar -->
         <aside class="arena-sidebar">
           <div class="panel">
-            <h3 class="panel-title" style="margin-bottom:0.75rem;">实时局势</h3>
+            <h3 class="panel-title" style="margin-bottom:0.75rem;" data-i18n="liveStatusTitle">实时局势</h3>
             <div class="live-stat-grid">
               <div class="live-stat-box">
                 <div id="live-coop-rate" class="live-stat-val" style="color:var(--green);">--%</div>
-                <div class="live-stat-lbl">当前累计合作率</div>
+                <div class="live-stat-lbl" data-i18n="liveCoopRateLbl">当前累计合作率</div>
               </div>
               <div class="live-stat-box">
                 <div id="live-duel-count" class="live-stat-val">0</div>
@@ -327,11 +333,11 @@
             <div id="live-eco-stats" class="live-stat-grid hidden" style="margin-top:-0.1rem;">
               <div class="live-stat-box">
                 <div id="live-eco-births" class="live-stat-val" style="color:var(--accent); font-size:1.05rem;">+0</div>
-                <div class="live-stat-lbl">累计分裂繁衍</div>
+                <div class="live-stat-lbl" data-i18n="liveBirthsLbl">累计分裂繁衍</div>
               </div>
               <div class="live-stat-box">
                 <div id="live-eco-deaths" class="live-stat-val" style="color:var(--red); font-size:1.05rem;">-0</div>
-                <div class="live-stat-lbl">累计斩杀淘汰</div>
+                <div class="live-stat-lbl" data-i18n="liveDeathsLbl">累计斩杀淘汰</div>
               </div>
             </div>
 
@@ -364,17 +370,17 @@
     <section id="view-results" class="view-section hidden">
       <div class="results-topbar">
         <div class="results-title">
-          <h2>赛后复盘与博弈分析</h2>
+          <h2 data-i18n="resultsTitle">赛后复盘与博弈分析</h2>
           <p id="results-meta" class="results-meta"></p>
           <div id="match-saved-bar" class="match-saved-bar hidden"></div>
         </div>
 
         <div class="btn-group" style="flex-wrap:wrap;">
-          <button type="button" id="btn-save-share-match" class="btn btn-sm">🔗 保存并分享本局</button>
-          <button type="button" id="btn-open-history-results" class="btn btn-sm">📜 历史战绩</button>
-          <button type="button" id="btn-replay-arena" class="btn btn-sm">▶ 重播厮杀画面</button>
-          <button type="button" id="btn-rerun-seed" class="btn btn-sm">↻ 换种子再跑一局</button>
-          <button type="button" id="btn-results-to-config" class="btn btn-primary btn-sm">← 重新配置</button>
+          <button type="button" id="btn-save-share-match" class="btn btn-sm" data-i18n="btnSaveShare">🔗 保存并分享本局</button>
+          <button type="button" id="btn-open-history-results" class="btn btn-sm" data-i18n="historyBtn">📜 历史战绩</button>
+          <button type="button" id="btn-replay-arena" class="btn btn-sm" data-i18n="btnReplayArena">▶ 重播厮杀画面</button>
+          <button type="button" id="btn-rerun-seed" class="btn btn-sm" data-i18n="btnRerunSeed">↻ 换种子再跑一局</button>
+          <button type="button" id="btn-results-to-config" class="btn btn-primary btn-sm" data-i18n="btnResultsToConfig">← 重新配置</button>
         </div>
       </div>
 
@@ -388,14 +394,14 @@
       <div id="ai-commentary-card" class="ai-commentary-card"></div>
 
       <!-- Primary Results Tab Switcher: Strategy vs Individual -->
-      <div class="results-tab-bar" role="tablist" aria-label="复盘维度">
+      <div class="results-tab-bar" role="tablist" aria-label="复盘维度" data-i18n-aria="resultsTabAria">
         <button type="button" class="results-tab-btn active" role="tab" aria-selected="true" data-results-tab="strategy">
-          <span class="tab-title">人格分析</span>
-          <span class="tab-desc">各策略宏观走势、总榜与对决矩阵</span>
+          <span class="tab-title" data-i18n="tabStrategyTitle">人格分析</span>
+          <span class="tab-desc" data-i18n="tabStrategyDesc">各策略宏观走势、总榜与对决矩阵</span>
         </button>
         <button type="button" class="results-tab-btn" role="tab" aria-selected="false" data-results-tab="individual">
-          <span class="tab-title">个人数据</span>
-          <span class="tab-desc">个体走势曲线、个人榜与战绩历史实时联动</span>
+          <span class="tab-title" data-i18n="tabIndividualTitle">个人数据</span>
+          <span class="tab-desc" data-i18n="tabIndividualDesc">个体走势曲线、个人榜与战绩历史实时联动</span>
         </button>
       </div>
 
@@ -405,13 +411,13 @@
         <div id="panel-population-chart" class="panel hidden">
           <div class="panel-header">
             <div>
-              <h3 class="panel-title">种群人口演化曲线</h3>
-              <p class="panel-subtitle">追踪各人格随代际演替的存活人数兴衰、灭绝节点与总种群规模变化</p>
+              <h3 class="panel-title" data-i18n="popChartTitle">种群人口演化曲线</h3>
+              <p class="panel-subtitle" data-i18n="popChartSub">追踪各人格随代际演替的存活人数兴衰、灭绝节点与总种群规模变化</p>
             </div>
             <div class="chart-controls-wrap">
               <div class="seg-control" id="pop-chart-style-toggle">
-                <button type="button" class="seg-btn active" data-pop-style="stacked">堆叠面积</button>
-                <button type="button" class="seg-btn" data-pop-style="line">折线对比</button>
+                <button type="button" class="seg-btn active" data-pop-style="stacked" data-i18n="popStyleStacked">堆叠面积</button>
+                <button type="button" class="seg-btn" data-pop-style="line" data-i18n="popStyleLine">折线对比</button>
               </div>
             </div>
           </div>
@@ -433,9 +439,9 @@
             </div>
             <div class="chart-controls-wrap">
               <div class="seg-control" id="strat-metric-toggle">
-                <button type="button" class="seg-btn hidden" id="btn-strat-metric-energy" data-strat-metric="energy">平均能量</button>
-                <button type="button" class="seg-btn active" data-strat-metric="cumulative">累计总分</button>
-                <button type="button" class="seg-btn" data-strat-metric="average">场均得分</button>
+                <button type="button" class="seg-btn hidden" id="btn-strat-metric-energy" data-strat-metric="energy" data-i18n="metricAvgEnergy">平均能量</button>
+                <button type="button" class="seg-btn active" data-strat-metric="cumulative" data-i18n="metricTotalScore">累计总分</button>
+                <button type="button" class="seg-btn" data-strat-metric="average" data-i18n="metricAvgPerPlay">场均得分</button>
               </div>
             </div>
           </div>
@@ -466,8 +472,8 @@
         <div class="panel">
           <div class="panel-header">
             <div>
-              <h3 class="panel-title">人格对决矩阵 &amp; 下钻分析</h3>
-              <p class="panel-subtitle">行 = 我方人格，列 = 对手人格；格子显示我方场均得分（下方小字为对手场均得分）。点击任意格子查看详细交锋过程。</p>
+              <h3 class="panel-title" data-i18n="h2hTitle">人格对决矩阵 &amp; 下钻分析</h3>
+              <p class="panel-subtitle" data-i18n="h2hSub">行 = 我方人格，列 = 对手人格；格子显示我方场均得分（下方小字为对手场均得分）。点击任意格子查看详细交锋过程。</p>
             </div>
           </div>
 
@@ -487,29 +493,29 @@
         <div class="panel ind-sticky-chart" id="ind-sticky-chart-panel">
           <div class="ind-chart-topbar">
             <div class="ind-chart-title-group">
-              <h3 class="panel-title" style="font-size:0.94rem;">个体走势</h3>
+              <h3 class="panel-title" style="font-size:0.94rem;" data-i18n="indChartTitle">个体走势</h3>
               <span id="ind-tracking-badge" class="tracking-badge"></span>
-              <div class="outcome-micro-legend" aria-label="曲线分段着色图例">
-                <span class="oml-item"><span class="oml-dot" style="background:#10b981;"></span>共赢</span>
-                <span class="oml-item"><span class="oml-dot" style="background:#e879f9;"></span>收割</span>
-                <span class="oml-item"><span class="oml-dot" style="background:#60a5fa;"></span>拉锯</span>
-                <span class="oml-item"><span class="oml-dot" style="background:#f59e0b;"></span>互撕</span>
-                <span class="oml-item"><span class="oml-dot" style="background:#f43f5e;"></span>被割</span>
+              <div class="outcome-micro-legend" aria-label="曲线分段着色图例" data-i18n-aria="indLegendAria">
+                <span class="oml-item"><span class="oml-dot" style="background:#10b981;"></span><span data-i18n="outcome_mutual_win_short">共赢</span></span>
+                <span class="oml-item"><span class="oml-dot" style="background:#e879f9;"></span><span data-i18n="outcome_exploit_short">收割</span></span>
+                <span class="oml-item"><span class="oml-dot" style="background:#60a5fa;"></span><span data-i18n="outcome_mixed_short">拉锯</span></span>
+                <span class="oml-item"><span class="oml-dot" style="background:#f59e0b;"></span><span data-i18n="outcome_mutual_burn_short">互撕</span></span>
+                <span class="oml-item"><span class="oml-dot" style="background:#f43f5e;"></span><span data-i18n="outcome_exploited_short">被割</span></span>
               </div>
-              <button type="button" id="btn-clear-pin" class="pin-clear-btn hidden" title="取消当前回合锁定">✕ 取消锁定</button>
+              <button type="button" id="btn-clear-pin" class="pin-clear-btn hidden" title="取消当前回合锁定" data-i18n="btnClearPin" data-i18n-title="btnClearPinTitle">✕ 取消锁定</button>
             </div>
 
             <div class="chart-controls-wrap">
               <div class="seg-control seg-control-xs" id="ind-scope-toggle">
-                <button type="button" class="seg-btn active" data-ind-scope="all">全员</button>
-                <button type="button" class="seg-btn" data-ind-scope="only">仅当前</button>
+                <button type="button" class="seg-btn active" data-ind-scope="all" data-i18n="indScopeAll">全员</button>
+                <button type="button" class="seg-btn" data-ind-scope="only" data-i18n="indScopeOnly">仅当前</button>
               </div>
               <div class="seg-control seg-control-xs" id="ind-metric-toggle">
-                <button type="button" class="seg-btn hidden" id="btn-ind-metric-energy" data-ind-metric="energy">当前能量</button>
-                <button type="button" class="seg-btn active" data-ind-metric="cumulative">累计总分</button>
-                <button type="button" class="seg-btn" data-ind-metric="average">场均得分</button>
+                <button type="button" class="seg-btn hidden" id="btn-ind-metric-energy" data-ind-metric="energy" data-i18n="metricCurEnergy">当前能量</button>
+                <button type="button" class="seg-btn active" data-ind-metric="cumulative" data-i18n="metricTotalScore">累计总分</button>
+                <button type="button" class="seg-btn" data-ind-metric="average" data-i18n="metricAvgPerPlay">场均得分</button>
               </div>
-              <button type="button" id="btn-chart-expand" class="btn btn-sm chart-size-btn" title="切换曲线高度">↕ 展开</button>
+              <button type="button" id="btn-chart-expand" class="btn btn-sm chart-size-btn" title="切换曲线高度" data-i18n-title="btnChartExpandTitle">↕ 展开</button>
             </div>
           </div>
 
@@ -525,11 +531,11 @@
           <div class="panel ind-lb-panel">
             <div class="panel-header" style="margin-bottom:0.65rem;">
               <div>
-                <h3 class="panel-title">个人排行榜</h3>
-                <p class="panel-subtitle">点击切换追踪个体</p>
+                <h3 class="panel-title" data-i18n="indLbTitle">个人排行榜</h3>
+                <p class="panel-subtitle" data-i18n="indLbSub">点击切换追踪个体</p>
               </div>
-              <select id="ind-lb-strategy-filter" class="select-input" aria-label="按人格筛选个人榜">
-                <option value="all">全部人格</option>
+              <select id="ind-lb-strategy-filter" class="select-input" aria-label="按人格筛选个人榜" data-i18n-aria="indLbFilterAria">
+                <option value="all" data-i18n="optAllPersonas">全部人格</option>
               </select>
             </div>
 
@@ -542,22 +548,22 @@
           <div class="panel ind-history-panel" id="panel-individual-history">
             <div class="panel-header" style="margin-bottom:0.7rem;">
               <div>
-                <h3 class="panel-title">个人历史战绩</h3>
-                <p class="panel-subtitle">悬停联动曲线 · 点击任意一行展开逐小回合出招</p>
+                <h3 class="panel-title" data-i18n="indHistTitle">个人历史战绩</h3>
+                <p class="panel-subtitle" data-i18n="indHistSub">悬停联动曲线 · 点击任意一行展开逐小回合出招</p>
               </div>
               <div class="table-toolbar">
-                <button type="button" id="btn-prev-prisoner" class="btn btn-sm" title="按排名查看上一名">◀</button>
-                <button type="button" id="btn-next-prisoner" class="btn btn-sm" title="按排名查看下一名">▶</button>
-                <select id="ind-opp-filter" class="select-input" aria-label="按对手人格筛选">
-                  <option value="all">全部对手</option>
+                <button type="button" id="btn-prev-prisoner" class="btn btn-sm" title="按排名查看上一名" data-i18n-title="btnPrevRankTitle">◀</button>
+                <button type="button" id="btn-next-prisoner" class="btn btn-sm" title="按排名查看下一名" data-i18n-title="btnNextRankTitle">▶</button>
+                <select id="ind-opp-filter" class="select-input" aria-label="按对手人格筛选" data-i18n-aria="indOppFilterAria">
+                  <option value="all" data-i18n="optAllOpponents">全部对手</option>
                 </select>
-                <select id="ind-outcome-filter" class="select-input" aria-label="按对局性质筛选">
-                  <option value="all">全部性质</option>
-                  <option value="mutual_win">共赢</option>
-                  <option value="exploit">掠夺收割</option>
-                  <option value="mixed">混乱拉锯</option>
-                  <option value="mutual_burn">两败俱伤</option>
-                  <option value="exploited">惨遭收割</option>
+                <select id="ind-outcome-filter" class="select-input" aria-label="按对局性质筛选" data-i18n-aria="indOutcomeFilterAria">
+                  <option value="all" data-i18n="optAllOutcomes">全部性质</option>
+                  <option value="mutual_win" data-i18n="outcome_mutual_win_label">共赢</option>
+                  <option value="exploit" data-i18n="outcome_exploit_label">掠夺收割</option>
+                  <option value="mixed" data-i18n="outcome_mixed_label">混乱拉锯</option>
+                  <option value="mutual_burn" data-i18n="outcome_mutual_burn_label">两败俱伤</option>
+                  <option value="exploited" data-i18n="outcome_exploited_label">惨遭收割</option>
                 </select>
                 <button type="button" id="btn-toggle-expand-all" class="btn btn-sm">展开全部</button>
               </div>
@@ -576,10 +582,10 @@
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="create-modal-title" class="modal-title">创建自定义人格</h3>
-          <p class="modal-subtitle">用大白话描述你的博弈性格，Gemini 会将其编译成可复现的确定性规则并共享到公共人格库。</p>
+          <h3 id="create-modal-title" class="modal-title" data-i18n="createModalTitle">创建自定义人格</h3>
+          <p class="modal-subtitle" data-i18n="createModalSub">用大白话描述你的博弈性格，Gemini 会将其编译成可复现的确定性规则并共享到公共人格库。</p>
         </div>
-        <button type="button" id="btn-close-create-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+        <button type="button" id="btn-close-create-modal" class="modal-close-btn" aria-label="关闭" data-i18n-aria="modalCloseAria">✕</button>
       </div>
 
       <div id="create-modal-offline-banner" class="modal-alert alert-warn hidden"></div>
@@ -589,47 +595,48 @@
       <div id="create-step-edit" class="modal-body">
         <div class="form-row-2">
           <div class="form-field">
-            <label class="form-label" for="input-persona-author">你的昵称</label>
-            <input id="input-persona-author" class="form-input" type="text" maxlength="20" placeholder="例如：小明 / Joyce" />
+            <label class="form-label" for="input-persona-author" data-i18n="lblAuthor">你的昵称</label>
+            <input id="input-persona-author" class="form-input" type="text" maxlength="20" placeholder="例如：小明 / Joyce" data-i18n-placeholder="phAuthor" />
           </div>
           <div class="form-field">
-            <label class="form-label" for="input-persona-name">人格名字</label>
-            <input id="input-persona-name" class="form-input" type="text" maxlength="24" placeholder="例如：记仇老六 / 残血狂暴" />
+            <label class="form-label" for="input-persona-name" data-i18n="lblPersonaName">人格名字</label>
+            <input id="input-persona-name" class="form-input" type="text" maxlength="24" placeholder="例如：记仇老六 / 残血狂暴" data-i18n-placeholder="phPersonaName" />
           </div>
         </div>
 
         <div class="form-field">
-          <label class="form-label" for="input-persona-prompt">策略行为描述（自然语言）</label>
+          <label class="form-label" for="input-persona-prompt" data-i18n="lblPersonaPrompt">策略行为描述（自然语言）</label>
           <textarea
             id="input-persona-prompt"
             class="form-textarea"
             rows="4"
             maxlength="600"
             placeholder="写清楚开局怎么出、对方背叛或合作后怎么反应、跨大回合再遇到老对手记不记仇、残血时要不要变脸……"
+            data-i18n-placeholder="phPersonaPrompt"
           ></textarea>
           <div class="prompt-examples">
-            <span class="prompt-examples-label">灵感参考：</span>
-            <button type="button" class="example-chip" data-example="grudge">跨轮记仇老六</button>
-            <button type="button" class="example-chip" data-example="low_hp">残血狂暴保命</button>
-            <button type="button" class="example-chip" data-example="periodic">宽容周期偷袭</button>
+            <span class="prompt-examples-label" data-i18n="promptExamplesLabel">灵感参考：</span>
+            <button type="button" class="example-chip" data-example="grudge" data-i18n="exGrudgeLabel">跨轮记仇老六</button>
+            <button type="button" class="example-chip" data-example="low_hp" data-i18n="exLowHpLabel">残血狂暴保命</button>
+            <button type="button" class="example-chip" data-example="periodic" data-i18n="exPeriodicLabel">宽容周期偷袭</button>
           </div>
         </div>
 
         <div class="capability-strip">
-          <span class="cap-tag">✓ 本局出招历史</span>
-          <span class="cap-tag">✓ 跨大回合认人记忆</span>
-          <span class="cap-tag">✓ 自身能量与生涯统计</span>
-          <span class="cap-tag cap-muted">✕ 不透漏总小回合数与对手底牌</span>
+          <span class="cap-tag" data-i18n="capHistory">✓ 本局出招历史</span>
+          <span class="cap-tag" data-i18n="capMemory">✓ 跨大回合认人记忆</span>
+          <span class="cap-tag" data-i18n="capSelfState">✓ 自身能量与生涯统计</span>
+          <span class="cap-tag cap-muted" data-i18n="capHidden">✕ 不透漏总小回合数与对手底牌</span>
         </div>
 
         <div id="create-invite-row" class="form-field hidden">
-          <label class="form-label" for="input-persona-invite">邀请口令</label>
-          <input id="input-persona-invite" class="form-input" type="password" maxlength="64" placeholder="请输入站长提供的创建口令" />
+          <label class="form-label" for="input-persona-invite" data-i18n="lblInvite">邀请口令</label>
+          <input id="input-persona-invite" class="form-input" type="password" maxlength="64" placeholder="请输入站长提供的创建口令" data-i18n-placeholder="phInvite" />
         </div>
 
         <div class="modal-footer">
-          <button type="button" id="btn-cancel-create" class="btn btn-ghost">取消</button>
-          <button type="button" id="btn-compile-persona" class="btn btn-primary">
+          <button type="button" id="btn-cancel-create" class="btn btn-ghost" data-i18n="btnCancel">取消</button>
+          <button type="button" id="btn-compile-persona" class="btn btn-primary" data-i18n="btnCompile">
             ✨ 用 Gemini 编译成确定性算法
           </button>
         </div>
@@ -649,24 +656,24 @@
         <div id="preview-warnings" class="modal-alert alert-warn hidden"></div>
 
         <div class="preview-section">
-          <div class="preview-section-title">翻译后的确定性规则（按优先级从上到下匹配）</div>
+          <div class="preview-section-title" data-i18n="previewRulesTitle">翻译后的确定性规则（按优先级从上到下匹配）</div>
           <ol id="preview-rules-list" class="compiled-rules-list"></ol>
         </div>
 
         <div class="preview-section">
-          <div class="preview-section-title">自动试镜体检（对阵 5 种经典人格各 10 局）</div>
+          <div class="preview-section-title" data-i18n="previewAuditionTitle">自动试镜体检（对阵 5 种经典人格各 10 局）</div>
           <div id="preview-probes-strip" class="probes-strip"></div>
           <div id="preview-audition-table" class="audition-list"></div>
         </div>
 
         <label class="checkbox-row">
           <input type="checkbox" id="chk-auto-add-pool" checked />
-          <span>发布后自动加入右侧「本场参赛池」（6 名）</span>
+          <span data-i18n="chkAutoAddPool">发布后自动加入右侧「本场参赛池」（6 名）</span>
         </label>
 
         <div class="modal-footer">
-          <button type="button" id="btn-back-to-edit" class="btn btn-ghost">← 修改描述重试</button>
-          <button type="button" id="btn-publish-persona" class="btn btn-primary">
+          <button type="button" id="btn-back-to-edit" class="btn btn-ghost" data-i18n="btnBackEdit">← 修改描述重试</button>
+          <button type="button" id="btn-publish-persona" class="btn btn-primary" data-i18n="btnPublish">
             ✓ 确认发布到公共人格库
           </button>
         </div>
@@ -679,18 +686,18 @@
     <div class="modal-dialog modal-dialog-sm">
       <div class="modal-header">
         <div>
-          <h3 id="inspect-modal-title" class="modal-title">人格策略详情</h3>
+          <h3 id="inspect-modal-title" class="modal-title" data-i18n="inspectModalTitle">人格策略详情</h3>
           <p id="inspect-modal-meta" class="modal-subtitle"></p>
         </div>
-        <button type="button" id="btn-close-inspect-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+        <button type="button" id="btn-close-inspect-modal" class="modal-close-btn" aria-label="关闭" data-i18n-aria="modalCloseAria">✕</button>
       </div>
       <div class="modal-body">
         <div class="preview-section">
-          <div class="preview-section-title">作者原始描述</div>
+          <div class="preview-section-title" data-i18n="inspectPromptTitle">作者原始描述</div>
           <p id="inspect-persona-prompt" class="inspect-prompt-box"></p>
         </div>
         <div class="preview-section">
-          <div class="preview-section-title">确定性规则清单</div>
+          <div class="preview-section-title" data-i18n="inspectRulesTitle">确定性规则清单</div>
           <ol id="inspect-rules-list" class="compiled-rules-list"></ol>
         </div>
       </div>
@@ -702,17 +709,17 @@
     <div class="modal-dialog match-history-dialog">
       <div class="modal-header">
         <div>
-          <h3 id="history-modal-title" class="modal-title">历史战绩与按 ID 回放</h3>
-          <p class="modal-subtitle">每一场保存的对局都记录了完整种子与自定义人格快照，点击即可 100% 精准复现。</p>
+          <h3 id="history-modal-title" class="modal-title" data-i18n="historyModalTitle">历史战绩与按 ID 回放</h3>
+          <p class="modal-subtitle" data-i18n="historyModalSub">每一场保存的对局都记录了完整种子与自定义人格快照，点击即可 100% 精准复现。</p>
         </div>
-        <button type="button" id="btn-close-history-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+        <button type="button" id="btn-close-history-modal" class="modal-close-btn" aria-label="关闭" data-i18n-aria="modalCloseAria">✕</button>
       </div>
 
       <div id="history-modal-error" class="modal-alert alert-error hidden"></div>
 
       <div class="modal-body">
         <div class="form-field">
-          <label class="form-label" for="input-load-match-id">按对局 ID 快速载入</label>
+          <label class="form-label" for="input-load-match-id" data-i18n="lblLoadMatchId">按对局 ID 快速载入</label>
           <div class="match-load-row">
             <input
               id="input-load-match-id"
@@ -720,14 +727,15 @@
               type="text"
               maxlength="256"
               placeholder="输入对局 ID（例如 k7m9p2x4q）或粘贴分享链接..."
+              data-i18n-placeholder="phLoadMatchId"
             />
-            <button type="button" id="btn-load-match-id" class="btn btn-primary btn-sm">载入回放</button>
+            <button type="button" id="btn-load-match-id" class="btn btn-primary btn-sm" data-i18n="btnLoadMatch">载入回放</button>
           </div>
         </div>
 
         <div id="match-storage-box" class="match-storage-box hidden">
           <div class="match-storage-top">
-            <span>服务器对局容量（满额自动 FIFO 轮转最早记录）</span>
+            <span data-i18n="storageTitle">服务器对局容量（满额自动 FIFO 轮转最早记录）</span>
             <span id="match-storage-counts" class="match-storage-counts">已存 0 / 500 场</span>
           </div>
           <div class="match-storage-track">
@@ -737,20 +745,21 @@
         </div>
 
         <div id="match-history-list" class="match-history-list">
-          <div class="match-history-empty">正在加载最近对局...</div>
+          <div class="match-history-empty" data-i18n="historyLoading">正在加载最近对局...</div>
         </div>
       </div>
     </div>
   </div>
 
-  <script defer src="./js/strategies.js?v=20261228e"></script>
-  <script defer src="./js/rule_engine.js?v=20261228e"></script>
-  <script defer src="./js/avatars.js?v=20261228e"></script>
-  <script defer src="./js/engine.js?v=20261228e"></script>
-  <script defer src="./js/arena.js?v=20261228e"></script>
-  <script defer src="./js/charts.js?v=20261228e"></script>
-  <script defer src="./js/match_store.js?v=20261228e"></script>
-  <script defer src="./js/commentary.js?v=20261228e"></script>
-  <script defer src="./js/app.js?v=20261228e"></script>
+  <script defer src="./js/i18n.js?v=20261229a"></script>
+  <script defer src="./js/strategies.js?v=20261229a"></script>
+  <script defer src="./js/rule_engine.js?v=20261229a"></script>
+  <script defer src="./js/avatars.js?v=20261229a"></script>
+  <script defer src="./js/engine.js?v=20261229a"></script>
+  <script defer src="./js/arena.js?v=20261229a"></script>
+  <script defer src="./js/charts.js?v=20261229a"></script>
+  <script defer src="./js/match_store.js?v=20261229a"></script>
+  <script defer src="./js/commentary.js?v=20261229a"></script>
+  <script defer src="./js/app.js?v=20261229a"></script>
 </body>
 </html>

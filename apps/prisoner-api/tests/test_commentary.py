@@ -226,22 +226,40 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_generate_commentary_success_and_fence_stripping(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ):
-    sample_bullets = (
-        "```markdown\n"
-        "【开局】\n"
-        "- 五族生态混战开场，能量 <= 0 即淘汰。\n\n"
-        "【关键转折】\n"
-        "- 第 14 代：<b>永远背叛</b>被以牙还牙拖死。<script>alert(1)</script>\n"
-        "- 第 37-45 代：随机应变孤身苟活 8 代后死于冷酷触发。\n\n"
-        "【最终复盘】\n"
-        "- 反制策略抱团吃下合作红利，彻底清场。\n"
-        "```"
+    import json
+
+    sample_json = (
+        "```json\n"
+        + json.dumps(
+            {
+                "zh": (
+                    "【开局】\n"
+                    "- 五族生态混战开场，能量 <= 0 即淘汰。\n\n"
+                    "【关键转折】\n"
+                    "- 第 14 代：<b>永远背叛</b>被以牙还牙拖死。<script>alert(1)</script>\n"
+                    "- 第 37-45 代：**随机应变**孤身苟活 8 代后死于冷酷触发。\n\n"
+                    "【最终复盘】\n"
+                    "- 反制策略抱团吃下合作红利，彻底清场。"
+                ),
+                "en": (
+                    "[Opening]\n"
+                    "- 5-clan ecosystem kicks off with energy <= 0 elimination.\n\n"
+                    "[Turning Points]\n"
+                    "- Gen 14: <b>Always Defect</b> starved out by Tit-for-Tat.<script>x</script>\n"
+                    "- Gen 37-45: **Random** survived solo for 8 gens before falling to Grim Trigger.\n\n"
+                    "[Final Verdict]\n"
+                    "- Reciprocal strategies captured cooperation dividends and cleared the board."
+                ),
+            },
+            ensure_ascii=False,
+        )
+        + "\n```"
     )
     calls = _mock_gemini(
         monkeypatch,
         lambda n, url, params, payload: _MockResponse(
             200,
-            {"candidates": [{"content": {"parts": [{"text": sample_bullets}]}}]},
+            {"candidates": [{"content": {"parts": [{"text": sample_json}]}}]},
         ),
     )
 
@@ -254,12 +272,21 @@ def test_generate_commentary_success_and_fence_stripping(
     assert not body["commentary"].startswith("```")
     assert "<b>" not in body["commentary"]
     assert "<script>" not in body["commentary"]
+    assert "**" not in body["commentary"]
     assert "<= 0" in body["commentary"]
     assert "【开局】\n- " in body["commentary"]
     assert "【关键转折】\n- 第 14 代：" in body["commentary"]
     assert "【最终复盘】\n- " in body["commentary"]
+    assert body["commentaryByLang"]["zh"] == body["commentary"]
+    en_text = body["commentaryByLang"]["en"]
+    assert "[Opening]\n- " in en_text
+    assert "[Turning Points]\n- Gen 14:" in en_text
+    assert "[Final Verdict]\n- " in en_text
+    assert "<b>" not in en_text and "<script>" not in en_text and "**" not in en_text
+    assert "<= 0" in en_text
     assert len(calls) == 1
-    assert calls[0]["json"]["generationConfig"]["maxOutputTokens"] == 600
+    assert calls[0]["json"]["generationConfig"]["maxOutputTokens"] == 1400
+    assert calls[0]["json"]["generationConfig"]["responseMimeType"] == "application/json"
 
 
 def test_digest_validation_nan_and_oversized_413(client: TestClient):
@@ -291,6 +318,8 @@ def test_digest_validation_nan_and_oversized_413(client: TestClient):
 def test_p2_cache_is_immutable_and_skips_gemini_and_quotas(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ):
+    import json
+
     # Tighten both per-IP and global daily limits to 1 to prove cached hits burn neither
     monkeypatch.setenv("PRISONER_COMMENTARY_RATE_LIMIT_PER_HOUR", "1")
     monkeypatch.setenv("PRISONER_COMMENTARY_GLOBAL_DAILY_LIMIT", "1")
@@ -303,7 +332,17 @@ def test_p2_cache_is_immutable_and_skips_gemini_and_quotas(
                 "candidates": [
                     {
                         "content": {
-                            "parts": [{"text": f"【开局】\n- 第 {n} 版 AI 战报解说。"}]
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        {
+                                            "zh": f"【开局】\n- 第 {n} 版 AI 战报解说。",
+                                            "en": f"[Opening]\n- Version {n} AI match commentary.",
+                                        },
+                                        ensure_ascii=False,
+                                    )
+                                }
+                            ]
                         }
                     }
                 ]
@@ -316,7 +355,7 @@ def test_p2_cache_is_immutable_and_skips_gemini_and_quotas(
     assert m_resp.status_code == 201
     match_id = m_resp.json()["matchId"]
 
-    # 1st commentary call: generates via Gemini & persists to SQLite (uses the 1 quota slot)
+    # 1st commentary call: generates bilingual via Gemini & persists to SQLite (uses the 1 quota slot)
     r1 = client.post(
         "/commentary",
         json={"digest": _sample_digest(), "matchId": match_id},
@@ -327,11 +366,14 @@ def test_p2_cache_is_immutable_and_skips_gemini_and_quotas(
     assert b1["cached"] is False
     assert b1["persisted"] is True
     assert "第 1 版" in b1["commentary"]
+    assert "第 1 版" in b1["commentaryByLang"]["zh"]
+    assert "Version 1" in b1["commentaryByLang"]["en"]
     assert len(calls) == 1
 
-    # Verify stored in P2 match & list
+    # Verify stored bilingual JSON in P2 match & list
     fetched = client.get(f"/matches/{match_id}").json()["match"]
-    assert fetched["aiCommentary"] == b1["commentary"]
+    decoded_stored = commentary.decode_bilingual_commentary(fetched["aiCommentary"])
+    assert decoded_stored == b1["commentaryByLang"]
     listed = client.get("/matches").json()["matches"]
     assert listed[0]["hasCommentary"] is True
 
@@ -348,10 +390,16 @@ def test_p2_cache_is_immutable_and_skips_gemini_and_quotas(
         assert bc["persisted"] is True
         assert bc["model"] == "cached"
         assert bc["commentary"] == b1["commentary"]
+        assert bc["commentaryByLang"] == b1["commentaryByLang"]
 
     # Gemini was NEVER called a second time and stored commentary was NEVER overwritten
     assert len(calls) == 1
-    assert client.get(f"/matches/{match_id}").json()["match"]["aiCommentary"] == b1["commentary"]
+    assert (
+        commentary.decode_bilingual_commentary(
+            client.get(f"/matches/{match_id}").json()["match"]["aiCommentary"]
+        )
+        == b1["commentaryByLang"]
+    )
 
 
 def test_dual_layer_rate_limits_per_ip_and_global_daily(
