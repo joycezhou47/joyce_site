@@ -1070,14 +1070,77 @@
     },
   };
 
+  function _normalizeLangCode(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    if (!val) return null;
+    if (val === 'en' || val.startsWith('en-') || val.startsWith('en_')) return 'en';
+    if (val === 'zh' || val.startsWith('zh-') || val.startsWith('zh_')) return 'zh';
+    return null;
+  }
+
+  function _readLangFromUrl() {
+    try {
+      const search = global.location && global.location.search;
+      if (!search) return null;
+      const params = new URLSearchParams(search);
+      return _normalizeLangCode(params.get('lang'));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function _detectBrowserLang() {
+    try {
+      const nav = global.navigator;
+      if (!nav) return 'en';
+      const langs =
+        Array.isArray(nav.languages) && nav.languages.length > 0
+          ? nav.languages
+          : nav.language
+          ? [nav.language]
+          : [];
+      for (let i = 0; i < langs.length; i++) {
+        const code = String(langs[i] || '').trim().toLowerCase();
+        if (!code) continue;
+        if (code === 'zh' || code.startsWith('zh-') || code.startsWith('zh_')) return 'zh';
+        return 'en';
+      }
+    } catch (_) {
+      // ignore navigator failures
+    }
+    return 'en';
+  }
+
   function _readInitialLang() {
+    // 1. Explicit URL parameter (?lang=en / ?lang=zh) always wins
+    const urlLang = _readLangFromUrl();
+    if (urlLang) return urlLang;
+
+    // 2. Saved user preference in localStorage
     try {
       const saved = global.localStorage && global.localStorage.getItem(STORAGE_KEY);
       if (saved === 'en' || saved === 'zh') return saved;
     } catch (_) {
       // ignore storage failures
     }
-    return 'zh';
+
+    // 3. Auto-detect from browser language (zh* -> zh, everything else -> en)
+    return _detectBrowserLang();
+  }
+
+  function _syncUrlLangIfPresent(lang) {
+    try {
+      if (!global.location || !global.history || typeof global.history.replaceState !== 'function') {
+        return;
+      }
+      const url = new URL(global.location.href);
+      if (url.searchParams.has('lang')) {
+        url.searchParams.set('lang', lang);
+        global.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      }
+    } catch (_) {
+      // ignore history errors
+    }
   }
 
   let currentLang = _readInitialLang();
@@ -1151,6 +1214,7 @@
     } catch (_) {
       // ignore
     }
+    _syncUrlLangIfPresent(currentLang);
     applyDomTranslations();
     listeners.forEach((fn) => {
       try {
